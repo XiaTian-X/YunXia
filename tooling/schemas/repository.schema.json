@@ -9,6 +9,9 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
     },
+    "versioning": {
+      "const": "calendar-shanghai-v1"
+    },
     "migration": {
       "enum": [
         null,

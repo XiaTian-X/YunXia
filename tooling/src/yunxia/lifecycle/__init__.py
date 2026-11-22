@@ -6,7 +6,7 @@ import os
 import shutil
 import tempfile
 from ..catalog import Catalog, reference, validate_reference, validate_review_record, validate_review_dependencies, validate_committed_review_files, require_repository
-from .. import gitstore
+from .. import calendar_policy, calendar_versions, gitstore
 from ..common import CatalogError, read_json, safe_path, segment, sha256, json_bytes as encoded, atomic_write, atomic_create, canonical_sha256, parse_json, exclusive_guard
 
 
@@ -49,6 +49,14 @@ def recover_lock(root):
 def valid_id(value):
     if not segment(value): raise CatalogError('INVALID_ID')
     return value
+
+
+def _target_version(root, target):
+    if calendar_policy.enabled(root):
+        if target is None or target == 'auto':
+            return 'auto'
+        calendar_versions.parse(target, 'release')
+    return valid_id(target)
 
 
 def folder(root, aid):
@@ -130,7 +138,7 @@ def source_snapshot(root, aid):
 
 
 def create(root, aid, name, purpose, body, target, kind='license'):
-    valid_id(aid); valid_id(target)
+    valid_id(aid); target = _target_version(root, target)
     if not all(isinstance(x, str) and x.strip() for x in (name, purpose, kind)) or not body.strip():
         raise CatalogError('AGREEMENT_INPUT_REQUIRED')
     body.decode('utf-8')
@@ -174,13 +182,15 @@ def inspect(root, aid):
     return {'agreement':m,'source_snapshot':snapshot,'source_sha256':digest,'review_current_and_approved':approved}
 
 
-def put_new_tree(destination, files):
+def put_new_tree(destination, files, *, before_install=None):
     if destination.exists() or destination.is_symlink(): raise CatalogError('FIXED_VERSION_EXISTS', [str(destination)])
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.yunxia-stage-', dir=destination.parent) as temp:
         stage = Path(temp)/'next';stage.mkdir()
         for rel, data in files.items():
             target = safe_path(stage, rel); target.parent.mkdir(parents=True, exist_ok=True);target.write_bytes(data)
+        if before_install is not None:
+            before_install()
         stage.rename(destination)
 
 
@@ -224,13 +234,203 @@ def record_path(root, aid, version):
     return safe_path(root, f'registry/{valid_id(aid)}/{valid_id(version)}.json')
 
 
+def _snapshot_inputs(root, aid, commit, info, status, notes):
+    """Reproduce the complete working snapshot from its retained Git source."""
+    m = info['agreement']
+    metadata_bytes = gitstore.read_blob(root, commit, f'agreements/{aid}/agreement.json')
+    try:
+        committed = parse_json(metadata_bytes)
+    except (ValueError, UnicodeError):
+        raise CatalogError('REVIEW_NOT_COMMITTED') from None
+    if not isinstance(committed, dict) or committed.get('review') != m['review']:
+        raise CatalogError('REVIEW_NOT_COMMITTED')
+    if status == 'fixed-draft' and committed != m:
+        raise CatalogError('DRAFT_NOT_COMMITTED')
+    snapshot = info['source_snapshot']
+    agreement = {k: committed.get(k) for k in ('agreement_id','name','kind','purpose','target_version')}
+    if committed.get('base') is not None:
+        agreement['base'] = committed['base']
+    if agreement != snapshot['agreement']:
+        raise CatalogError('REVIEW_SOURCE_CHANGED')
+    if sorted(validate_review_dependencies(committed.get('review_dependencies', []))) != sorted(m.get('review_dependencies', [])):
+        raise CatalogError('REVIEW_SOURCE_CHANGED')
+    for rel, expected in snapshot.get('dependencies', {}).items():
+        gitstore.read_blob(root, commit, rel, expected)
+    validate_committed_review_files(root, commit, aid, snapshot['files'], code='REVIEW_SOURCE_CHANGED')
+    source_files = {name: f'agreements/{aid}/{name}' for name in ('text.txt', 'adoption.md')}
+    files = {}
+    for rel, expected in snapshot['files'].items():
+        blob = gitstore.read_blob(root, commit, f'agreements/{aid}/{rel}', expected)
+        if rel in source_files:
+            files[rel] = sha256(blob)
+    source = {'commit': commit, 'files': source_files, 'metadata_sha256': sha256(metadata_bytes),
+              'source_sha256': info['source_sha256'], 'snapshot': snapshot,
+              'target_version': m['target_version']}
+    record = {'format_version': 2, 'agreement_id': aid, 'display_name': m['name'], 'kind': m['kind'],
+              'sha256': files['text.txt'], 'status': status, 'publication': None,
+              'source': source, 'files': files}
+    if notes is not None:
+        record['notes'] = notes
+        files['notes.md'] = sha256(notes.encode())
+    if status == 'candidate':
+        record['review'] = m['review']
+        files['review.json'] = sha256(encoded(m['review']))
+    if source_snapshot(root, aid) != snapshot:
+        raise CatalogError('REVIEW_SOURCE_CHANGED')
+    return record
+
+
+def _fixed_result(root, record):
+    return {'frozen': reference(record), 'status': record['status'], 'publication': None,
+            'source_commit': record['source']['commit'], 'tag': record['source']['tag'],
+            'registry': str(record_path(root, record['agreement_id'], record['version']))}
+
+
+def _snapshot_request(digest, review, notes):
+    return canonical_sha256({'source_sha256': digest, 'review': review, 'notes': notes})
+
+
+def _entry_request(entry):
+    return _snapshot_request(entry['source']['source_sha256'], entry.get('review'), entry.get('notes'))
+
+
+def _snapshot_message(stage, stamp, request):
+    return f'YunXia-snapshot-v1 {stage} {stamp} {request}'
+
+
+def verify_snapshot_tag(root, record):
+    stage = 'rc' if record['status'] == 'candidate' else 'draft'
+    source = record['source']
+    expected = _snapshot_message(stage, source['fixed_at'], _entry_request(record))
+    if gitstore.tagged_intent(root, source['tag']) != (source['commit'], expected):
+        raise CatalogError('SNAPSHOT_TAG_CONFLICT', [source['tag']])
+
+
+def _matching_snapshot(tags, aid, stage, requested, request):
+    """A surviving reservation in another worktree can complete the original snapshot."""
+    matches = []
+    prefix = f'{aid}/v'
+    for tag, (commit, message) in tags.items():
+        if not tag.startswith(prefix) or not message:
+            continue
+        version = tag[len(prefix):]
+        if requested not in (None, version):
+            continue
+        parts = message.split(' ')
+        if len(parts) != 4 or parts[:2] != ['YunXia-snapshot-v1', stage] or parts[3] != request:
+            continue
+        stamp = calendar_versions.instant(parts[2], code='SNAPSHOT_TAG_CONFLICT', paths=[tag])
+        calendar_versions.parse(version, stage)
+        if version.partition('-')[0] != calendar_versions.day(stamp):
+            raise CatalogError('SNAPSHOT_TAG_CONFLICT', [tag])
+        matches.append((stamp, version, commit, parts[2]))
+    return max(matches) if matches else None
+
+
+def _reserve_snapshot(root, aid, stage, requested, entries, planned, commit, request):
+    # Different worktrees share refs; serialize the final lookup and selection so
+    # one request racing across midnight cannot claim separate days' first tags.
+    common = gitstore.run(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']).stdout
+    guard = Path(os.fsdecode(common).rstrip('\n'))/'.yunxia-snapshot.guard'
+    prefix = f'{aid}/v'
+    with exclusive_guard(guard, code='MAINTENANCE_LOCKED'):
+        tags = gitstore.tagged_intents(root, aid)
+        if _matching_snapshot(tags, aid, stage, requested, request):
+            return None  # A shared reservation appeared while checking committed inputs.
+        occupied = set(entries) | {name[len(prefix):] for name in tags if name.startswith(prefix)}
+        if requested in occupied:
+            raise CatalogError('FIXED_VERSION_EXISTS', [requested])
+        instant = calendar_versions.now()
+        if stage == 'rc':
+            try:
+                calendar_versions.parse(planned, 'release')
+            except CatalogError:
+                pass  # Automatic target or a preserved pre-calendar working draft.
+            else:
+                if planned in occupied:
+                    raise CatalogError('TARGET_VERSION_EXISTS', [planned])
+                if planned < calendar_versions.day(instant):
+                    raise CatalogError('CALENDAR_TARGET_IN_PAST', [planned])
+        chosen = calendar_versions.next_snapshot(occupied, stage, instant)
+        if requested is not None and requested != chosen:
+            raise CatalogError('CALENDAR_VERSION_EXPECTED', [chosen])
+        stamp = instant.isoformat(timespec='microseconds')
+        message = _snapshot_message(stage, stamp, request)
+        if gitstore.create_intent_tag(root, prefix+chosen, commit, message) != (commit, message):
+            return None  # Another Git writer won the reference; inspect its ownership.
+        return chosen, stamp
+
+
+def _calendar_snapshot(root, aid, version, notes, stage):
+    status = 'candidate' if stage == 'rc' else 'fixed-draft'
+    if version is not None:
+        calendar_versions.parse(version, stage)
+    catalog = Catalog(root)
+    info = inspect(root, aid)
+    if info['agreement']['maintenance'] != 'active':
+        raise CatalogError('MAINTENANCE_INACTIVE')
+    if status == 'candidate' and not info['review_current_and_approved']:
+        raise CatalogError('REVIEW_REQUIRED_OR_STALE')
+    review_record = info['agreement']['review'] if status == 'candidate' else None
+    request = _snapshot_request(info['source_sha256'], review_record, notes)
+    entries = {e['version']: e for e in catalog.entries if e['agreement_id'] == aid}
+    prefix = f'{aid}/v'
+    while True:
+        tags = gitstore.tagged_intents(root, aid)
+        reserved = _matching_snapshot(tags, aid, stage, version, request)
+        if reserved:
+            _, chosen, commit, stamp = reserved
+            if chosen in entries:
+                return _fixed_result(root, entries[chosen])
+        else:
+            if version in entries or (version is not None and prefix+version in tags):
+                raise CatalogError('FIXED_VERSION_EXISTS', [version])
+            commit = gitstore.head(root)
+        try:
+            descriptor = parse_json(gitstore.read_blob(root, commit, 'repository.json'))
+        except (ValueError, UnicodeError):
+            raise CatalogError('CALENDAR_POLICY_NOT_COMMITTED') from None
+        if not isinstance(descriptor, dict) or descriptor.get('versioning') != calendar_policy.POLICY:
+            raise CatalogError('CALENDAR_POLICY_NOT_COMMITTED')
+        planned = info['agreement']['target_version']
+        calendar_policy.validate_target(root, aid, planned, commit)
+        record = _snapshot_inputs(root, aid, commit, info, status, notes)
+        if not reserved:
+            reservation = _reserve_snapshot(root, aid, stage, version, entries, planned, commit, request)
+            if reservation is None:
+                continue
+            chosen, stamp = reservation
+        record['version'] = chosen
+        record['source'].update(tag=prefix+chosen, fixed_at=stamp)
+        verify_snapshot_tag(root, record)
+        target = record_path(root, aid, chosen)
+        try:
+            atomic_create(target, encoded(record))
+        except FileExistsError:
+            if read_json(target) != record:
+                raise CatalogError('FIXED_VERSION_EXISTS', [chosen]) from None
+        return _fixed_result(root, record)
+
+
+def fix_draft(root, aid, version=None, notes=None):
+    """Fix a committed working draft without recording approval or publication."""
+    if not calendar_policy.enabled(root):
+        raise CatalogError('CALENDAR_POLICY_REQUIRED')
+    if notes is not None and (not isinstance(notes, str) or not notes.strip()):
+        raise CatalogError('RELEASE_NOTES_REQUIRED')
+    return _calendar_snapshot(root, aid, version, notes, 'draft')
+
+
 def freeze(root, aid, version, notes):
+    if not isinstance(notes, str) or not notes.strip():
+        raise CatalogError('RELEASE_NOTES_REQUIRED')
+    if calendar_policy.enabled(root):
+        return _calendar_snapshot(root, aid, version, notes, 'rc')
+
     valid_id(version)
-    if not isinstance(notes, str) or not notes.strip(): raise CatalogError('RELEASE_NOTES_REQUIRED')
-    # Check all retained facts even for a new protocol with no revision base.
-    # No candidate tag or registry write may precede this validation.
     Catalog(root)
-    info = inspect(root, aid); m = info['agreement']
+    info = inspect(root, aid)
+    m = info['agreement']
     if m['maintenance'] != 'active': raise CatalogError('MAINTENANCE_INACTIVE')
     if not info['review_current_and_approved']: raise CatalogError('REVIEW_REQUIRED_OR_STALE')
     if version == m['target_version']: raise CatalogError('CANDIDATE_VERSION_EQUALS_TARGET')
@@ -238,43 +438,13 @@ def freeze(root, aid, version, notes):
     if target.exists(): raise CatalogError('FIXED_VERSION_EXISTS', [str(target)])
     if record_path(root, aid, m['target_version']).exists(): raise CatalogError('TARGET_VERSION_EXISTS')
     tag = f'{aid}/v{version}'
-    # The tag can survive an interruption before the registry write. Resume
-    # against its original source, then perform the same complete review checks.
-    # An unrelated later HEAD must not force a tag rewrite or strand recovery.
-    commit = gitstore.tag_commit(root,tag) or gitstore.head(root)
-    metadata_bytes = gitstore.read_blob(root, commit, f'agreements/{aid}/agreement.json')
-    try: committed = parse_json(metadata_bytes.decode('utf-8'))
-    except (ValueError,UnicodeError): raise CatalogError('REVIEW_NOT_COMMITTED') from None
-    if not isinstance(committed,dict): raise CatalogError('REVIEW_NOT_COMMITTED')
-    if committed.get('review') != m['review']:
-        raise CatalogError('REVIEW_NOT_COMMITTED')
-    source_agreement = {k: committed.get(k) for k in ('agreement_id','name','kind','purpose','target_version')}
-    if committed.get('base') is not None: source_agreement['base'] = committed['base']
-    if source_agreement != info['source_snapshot']['agreement']:
-        raise CatalogError('REVIEW_SOURCE_CHANGED')
-    if sorted(validate_review_dependencies(committed.get('review_dependencies', []))) != sorted(m.get('review_dependencies', [])):
-        raise CatalogError('REVIEW_SOURCE_CHANGED')
-    for rel, expected in info['source_snapshot'].get('dependencies', {}).items():
-        gitstore.read_blob(root, commit, rel, expected)
-    validate_committed_review_files(root, commit, aid, info['source_snapshot']['files'],
-                                    code='REVIEW_SOURCE_CHANGED')
-    for rel, expected in info['source_snapshot']['files'].items():
-        gitstore.read_blob(root, commit, f'agreements/{aid}/{rel}', expected)
-    source_files = {'text.txt': f'agreements/{aid}/text.txt', 'adoption.md': f'agreements/{aid}/adoption.md'}
-    payload = {name: gitstore.read_blob(root, commit, path) for name,path in source_files.items()}
-    payload.update({'notes.md': notes.encode(), 'review.json': encoded(m['review'])})
-    record = {'format_version':2, 'agreement_id':aid, 'version':version,
-              'sha256':sha256(payload['text.txt']), 'display_name':m['name'], 'kind':m['kind'],
-              'status':'candidate', 'publication':None,
-              'source':{'commit':commit, 'tag':tag, 'files':source_files, 'metadata_sha256':sha256(metadata_bytes),
-                        'source_sha256':info['source_sha256'], 'snapshot':info['source_snapshot'],
-                        'target_version':m['target_version']},
-              'files':{k:sha256(v) for k,v in payload.items()}, 'notes':notes, 'review':m['review']}
-    if source_snapshot(root,aid) != info['source_snapshot']: raise CatalogError('REVIEW_SOURCE_CHANGED')
-    gitstore.ensure_tag(root,tag,commit)
+    commit = gitstore.tag_commit(root, tag) or gitstore.head(root)
+    record = _snapshot_inputs(root, aid, commit, info, 'candidate', notes)
+    record['version'] = version
+    record['source']['tag'] = tag
+    gitstore.ensure_tag(root, tag, commit)
     write(target, encoded(record))
-    return {'frozen':reference(record), 'status':'candidate', 'publication':None,
-            'source_commit':commit, 'tag':tag, 'registry':str(target)}
+    return _fixed_result(root, record)
 
 
 def publish(root, aid, candidate, version, destination, decision):
@@ -288,7 +458,7 @@ def prepare_publication(root, aid, candidate, version, destination, decision, gi
     channel = github if github else str(destination)
     record, files = prepare(root, aid, candidate, version, method, channel, decision)
     return {'prepared':reference(record), 'status':record['status'],
-            'registry':str(record_path(root,aid,version)), 'assets':record['publication']['assets'],
+            'registry':str(record_path(root,aid,record['version'])), 'assets':record['publication']['assets'],
             'registry_commit_required':True}
 
 
@@ -323,7 +493,7 @@ def withdraw(root, aid, version, decision):
 
 
 def revise(root, aid, base, target):
-    valid_id(target)
+    target = _target_version(root, target)
     m = metadata(root,aid); entry = Catalog(root).select(aid,base)
     if m['maintenance']!='active':raise CatalogError('MAINTENANCE_INACTIVE')
     if record_path(root,aid,target).exists():raise CatalogError('TARGET_VERSION_EXISTS')

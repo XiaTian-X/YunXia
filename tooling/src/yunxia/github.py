@@ -39,7 +39,9 @@ class GitHub:
         result = gitstore.run(root, ['remote', 'get-url', 'origin'], False)
         if result.returncode:
             raise CatalogError('PUBLICATION_ORIGIN_MISMATCH')
-        origin = result.stdout.decode().strip()
+        self._check_origin_url(result.stdout.decode().strip())
+
+    def _check_origin_url(self, origin):
         # Git's scp-style SSH URL has no scheme. Parse its URI equivalent.
         origin = re.sub(r'^git@github\.com:', 'ssh://git@github.com/', origin, flags=re.I)
         try:
@@ -55,6 +57,34 @@ class GitHub:
             matches = False
         if not matches:
             raise CatalogError('PUBLICATION_ORIGIN_MISMATCH', [self.repository])
+
+    def ensure_annotated_tag(self, root, tag, commit, *, create):
+        """Preserve the reservation annotation when making its one Git ref public."""
+        gitstore.verify_tag(root, tag, commit)
+        ref = 'refs/tags/' + tag
+        expected = gitstore.run(root, ['rev-parse', '--verify', ref+'^{tag}']).stdout.decode().strip()
+        endpoint = self.base + '/git/ref/tags/' + quote(tag, safe='/')
+        remote = self.api(endpoint, missing=True)
+        if remote is None and create:
+            self.verify_source(commit)
+            self.verify_origin(root)
+            # Git can configure several push destinations independently of fetch.
+            destinations = gitstore.run(root, ['remote','get-url','--push','--all','origin']).stdout.decode().splitlines()
+            if len(destinations) != 1:
+                raise CatalogError('PUBLICATION_ORIGIN_MISMATCH', [self.repository])
+            self._check_origin_url(destinations[0])
+            # Never force-update, mirror, run hooks, or push other tags/submodules.
+            gitstore.run(root, ['-c','remote.origin.mirror=false',
+                                '-c','credential.https://github.com.helper=!gh auth git-credential',
+                                'push','--no-verify','--no-follow-tags','--recurse-submodules=no',
+                                'origin',ref+':'+ref], check=False)
+            # A request may have taken effect despite a transport error.
+            remote = self.api(endpoint, missing=True)
+        if remote is None:
+            raise CatalogError('PUBLICATION_DEPENDENCY_TAG_NOT_PUSHED', [tag])
+        obj = remote.get('object') if isinstance(remote, dict) else None
+        if not isinstance(obj, dict) or remote.get('ref') != ref or obj.get('type') != 'tag' or obj.get('sha') != expected:
+            raise CatalogError('PUBLICATION_TAG_CONFLICT', [tag])
 
     def require_public_repository(self):
         record = self.api(self.base)

@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 import sys
-from . import VERSION
+from . import VERSION, calendar_policy
 from .catalog import Catalog, reference
 from .common import CatalogError, read_json, safe_path
 from . import lifecycle as life
@@ -29,12 +29,15 @@ def main(argv=None):
             from . import gitstore
             from .common import segment, atomic_write, atomic_create
             p=argparse.ArgumentParser(prog='yunxia repository')
-            p.add_argument('action',choices=['init']);p.add_argument('--id',required=True)
+            p.add_argument('action',choices=['init','enable-calendar']);p.add_argument('--id',required=True)
             a=p.parse_args(tail)
             gitstore.require_root(root)
             if not segment(a.id):raise CatalogError('REPOSITORY_ID_INVALID')
             with life.locked(root):
                 path=safe_path(root,'repository.json')
+                if a.action == 'enable-calendar':
+                    print(json.dumps(calendar_policy.enable(root, a.id), ensure_ascii=False, indent=2))
+                    return 0
                 if path.exists():raise CatalogError('REPOSITORY_ALREADY_INITIALIZED')
                 if (root/'sources.lock.json').exists() or (root/'sources.lock.json').is_symlink():raise CatalogError('REPOSITORY_IS_TOOL_SOURCE')
                 ignore=safe_path(root,'.gitignore')
@@ -94,9 +97,11 @@ def main(argv=None):
             result={'support_registered':ref,'adapter':'scope-license-v1','testing_required':True}
         else:
             p=argparse.ArgumentParser(prog='yunxia agreement')
-            p.add_argument('action',choices=['create','inspect','review','freeze','publish','revise','rename','recommend','retire','maintain','withdraw','verify-publication','sync-latest'])
+            p.add_argument('action',choices=['create','inspect','review','fix-draft','freeze','publish','revise','rename','recommend','retire','maintain','withdraw','verify-publication','sync-latest'])
             p.add_argument('--id',required=True);p.add_argument('--name');p.add_argument('--purpose');p.add_argument('--kind',default='license')
-            p.add_argument('--text',type=Path);p.add_argument('--version');p.add_argument('--input',type=Path);p.add_argument('--notes',type=Path)
+            p.add_argument('--text',type=Path)
+            p.add_argument('--version', help='Omit for automatic allocation in a calendar-versioned repository.')
+            p.add_argument('--input',type=Path);p.add_argument('--notes',type=Path)
             p.add_argument('--candidate');p.add_argument('--base');p.add_argument('--destination',type=Path);p.add_argument('--reason')
             p.add_argument('--github',help='Explicit OWNER/REPO publication destination')
             p.add_argument('--prepare',action='store_true',help='Only reserve the publication intent; commit and push it before GitHub publication')
@@ -113,6 +118,9 @@ def main(argv=None):
                 if a.action=='review':
                     if a.input is None:raise CatalogError('REVIEW_INPUT_REQUIRED')
                     return life.review(root,a.id,read_json(a.input))
+                if a.action=='fix-draft':
+                    notes = a.notes.read_text(encoding='utf-8') if a.notes else None
+                    return life.fix_draft(root, a.id, a.version, notes)
                 if a.action=='freeze':
                     if a.notes is None:raise CatalogError('RELEASE_NOTES_REQUIRED')
                     return life.freeze(root,a.id,a.version,a.notes.read_text())

@@ -38,7 +38,7 @@ python3 -B tooling/yunxia.py check --repository "$yunxia_protocol"
 
 从与锁文件一致的工具工作区执行 `python3 -B tooling/yunxia.py repository init --repository "$yunxia_protocol" --id example-repository`，将示例 ID 换为实际仓库 ID。建立根 `README.md` 的“当前协议”清单、`AGENTS.md`、`docs/README.md` 维护导航和 `docs/principles.md` 系列原则，导航链接到首页清单。提交新仓时一并纳入工具链锁。后续维护按[固定工具链准备](development.md#toolchain)取得并核对同一工具版本。
 
-**建立草案。** 以下示例使用一份已准备的初稿，执行时替换为实际协议参数及文件路径：
+**建立草案。** 对采用[日期版本](#calendar-versions)的仓库，省略下面示例的 `--version 1.0.0` 或传入预定的正式日期。执行时替换为实际协议参数和初稿路径。
 
 ```bash
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" create --id example-license --name 示例协议 --purpose 实际设立目的 --version 1.0.0 --text /private/initial-text.txt
@@ -56,6 +56,24 @@ python3 -B tooling/yunxia.py check --repository "$yunxia_protocol"
 ```
 
 新协议在首个候选冻结前可以没有自己的 `registry/<协议ID>/`。定位、设计和采用材料已补齐，未决项已记录，导航和命令结果核对通过后，进入[审阅与冻结](#review)。
+
+<a id="calendar-versions"></a>
+
+## 日期版本与草案快照
+
+对采用日期版本规范的协议仓，先运行 `repository enable-calendar --id <仓库ID>` 并提交生成的 `repository.json`。工具会核对既有固定记录和仓库身份，再启用 `calendar-shanghai-v1`。已固定的历史版本继续按原名与摘要解析。未启用该策略的仓库继续使用各自原有的版本标识。下文其他章节的 `1.0.0` 等示例适用于自选版本的仓库。
+
+在日期仓使用 `create` 或 `revise` 时可省略 `--version`，把正式目标留到发布时确定；若已安排具体日期，也可传入纯日期目标。先提交待固定的协议材料，再按实际维护阶段运行对应命令。下列命令是三个独立操作的示例，普通草案无需先获审阅批准，冻结候选与正式发布仍各自要求有效决定。
+
+```bash
+python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" fix-draft --id example-license
+python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" freeze --id example-license --notes /private/release-notes.md
+python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" publish --id example-license --candidate "$candidate_version" --destination "$release_directory" --input /private/publication-decision.json
+```
+
+从冻结结果的 `frozen.version` 取得 `candidate_version`。省略 `--version` 时，工具按北京时间生成固定草案、候选和正式号，例如 `2026.11.22-draft.1`、`2026.11.22-rc.1`、`2026.11.24`。草案和候选序号分别递增。显式传入的版本也须通过日期、阶段及占用检查。普通草案的登记状态为 `fixed-draft`，固定它不会生成审阅批准或更新 `latest/`。用 `agreement inspect` 查看固定引用，用 `check --repository` 核对登记、标签和源文件。
+
+发布前单独核对正文里写明的版本与候选材料。工具原样交付已审阅的正文。跨日恢复时先复用原候选、渠道和发布决定。未交付且目标日已过，保留旧意图，按新目标审阅、冻结和授权。已实际交付则沿用原号，补验后将首次交付与本次核验时间一并报告。遇到交付时间或材料不符时，先核对渠道证据，再决定如何恢复。
 
 <a id="edit"></a>
 

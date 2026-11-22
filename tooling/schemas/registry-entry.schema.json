@@ -28,6 +28,7 @@
     "status": {
       "enum": [
         "imported-draft",
+        "fixed-draft",
         "candidate",
         "prepared",
         "released"
@@ -126,6 +127,10 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "delivered_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
                 "release_id": {
                   "type": [
                     "integer",
@@ -189,6 +194,10 @@
         "commit": {
           "type": "string",
           "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "fixed_at": {
+          "type": "string",
+          "format": "date-time"
         },
         "tag": {
           "type": [
@@ -277,6 +286,44 @@
   ],
   "additionalProperties": false,
   "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "fixed-draft" } } },
+      "then": {
+        "not": { "required": ["review"] },
+        "properties": {
+          "version": { "pattern": "^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}-draft\\.[1-9][0-9]*$" },
+          "source": { "required": ["fixed_at", "snapshot", "source_sha256", "metadata_sha256", "target_version"] }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "source": { "required": ["fixed_at"] } } },
+      "then": {
+        "properties": {
+          "status": { "enum": ["fixed-draft", "candidate", "prepared", "released"] }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "status": { "const": "candidate" } } },
+            "then": { "properties": { "version": { "pattern": "^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}-rc\\.[1-9][0-9]*$" } } }
+          },
+          {
+            "if": { "properties": { "status": { "enum": ["prepared", "released"] } } },
+            "then": {
+              "properties": {
+                "version": { "pattern": "^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}$" },
+                "publication": { "properties": { "receipt": { "required": ["delivered_at"] } } }
+              }
+            }
+          }
+        ]
+      },
+      "else": {
+        "properties": {
+          "publication": { "properties": { "receipt": { "not": { "required": ["delivered_at"] } } } }
+        }
+      }
+    },
     {
       "if": {
         "properties": {

@@ -104,6 +104,51 @@ def verify_tag(root, tag, commit):
     return True
 
 
+def _intent_tags(root, ref):
+    # Annotated tags carry an allocation receipt. Lightweight tags and other
+    # objects still occupy the name, but do not prove that this caller owns it.
+    fields = ('%(refname:lstrip=2)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00'
+              '%(*objectname)%00%(contents:size)%00%(contents:lines=1)')
+    refs = {}
+    for row in run(root, ['for-each-ref', '--format='+fields, ref]).stdout.split(b'\n'):
+        if not row:
+            continue
+        name, kind, oid, inner_kind, inner_oid, size, first_line = row.split(b'\0', 6)
+        message = None
+        if kind == b'tag' and inner_kind == b'commit' and int(size) in (len(first_line), len(first_line)+1):
+            message = first_line.decode('utf-8', errors='surrogateescape')
+        commit = inner_oid if kind == b'tag' else oid
+        refs[name.decode('utf-8', errors='surrogateescape')] = commit.decode(), message
+    return refs
+
+
+def tagged_intents(root, aid):
+    validate_tag(f'{aid}/v0')
+    return _intent_tags(root, f'refs/tags/{aid}/')
+
+
+def tagged_intent(root, tag):
+    validate_tag(tag)
+    return _intent_tags(root, 'refs/tags/'+tag).get(tag)
+
+
+def create_intent_tag(root, tag, commit, message):
+    """Atomically reserve a tag in the shared Git repository; return its owner."""
+    validate_tag(tag)
+    if not isinstance(commit, str) or not OID.fullmatch(commit):
+        raise CatalogError('GIT_COMMIT_INVALID')
+    if not isinstance(message, str) or not message or any(c in message for c in '\n\r\0'):
+        raise CatalogError('GIT_TAG_INVALID')
+    result = run(root, ['-c', 'tag.gpgSign=false', 'tag', '-a', '--cleanup=verbatim',
+                        tag, commit, '-m', message], check=False)
+    owner = tagged_intent(root, tag)
+    if owner is None:
+        raise CatalogError('GIT_OPERATION_FAILED', ['tag'])
+    if not result.returncode and owner != (commit, message):
+        raise CatalogError('GIT_TAG_CONFLICT', [tag])
+    return owner
+
+
 def ensure_tag(root, tag, commit):
     validate_tag(tag)
     if not isinstance(commit,str) or not OID.fullmatch(commit): raise CatalogError('GIT_COMMIT_INVALID')

@@ -5,9 +5,9 @@ import io
 import json
 from pathlib import Path
 import zipfile
-from . import VERSION, gitstore
+from . import VERSION, calendar_policy, calendar_versions, gitstore
 from .catalog import Catalog, reference
-from .common import CatalogError, canonical_sha256, json_bytes, parse_json, read_json, sha256
+from .common import CatalogError, atomic_create, atomic_write, canonical_sha256, exclusive_guard, json_bytes, parse_json, read_json, safe_path, sha256
 
 
 def _record(entry):
@@ -43,14 +43,103 @@ def _decision(decision):
     except ValueError: raise CatalogError('PUBLICATION_DECISION_REQUIRED') from None
 
 
-def prepare(root, aid, candidate, version, method, channel, decision):
+def _prepared_record(record):
+    prepared = copy.deepcopy(record)
+    prepared.pop('withdrawal', None)
+    prepared['status'] = prepared['publication']['state'] = 'prepared'
+    prepared['publication'].pop('receipt', None)
+    return prepared
+
+
+def _intent_message(record, candidate_digest):
+    """Bind the shared Git tag to the exact channel, decision, bytes and builder."""
+    prepared = _prepared_record(record)
+    builder = prepared['publication']['builder']
+    return ('YunXia-publication-v1 ' + candidate_digest + ' ' + canonical_sha256(prepared)
+            + ' ' + json.dumps(builder, sort_keys=True, separators=(',', ':')))
+
+
+def _tag_reservations(root, entry):
+    prefix = 'YunXia-publication-v1 ' + entry['_package_sha256'] + ' '
+    aid = entry['agreement_id']
+    reservations = {}
+    for tag, (commit, message) in gitstore.tagged_intents(root, aid).items():
+        if not message or not message.startswith(prefix):
+            continue
+        if commit != entry['source']['commit']:
+            raise CatalogError('PUBLICATION_INTENT_CONFLICT', [tag])
+        version = tag.removeprefix(f'{aid}/v')
+        calendar_versions.parse(version, 'release')
+        try:
+            builder = parse_json(message[len(prefix):].split(' ', 1)[1])
+            if (not isinstance(builder, dict)
+                    or set(builder) != {'format_version','tool_version','implementation_sha256'}
+                    or builder['format_version'] != 1 or not isinstance(builder['tool_version'], str)
+                    or not isinstance(builder['implementation_sha256'], str)):
+                raise ValueError
+        except (IndexError, ValueError):
+            raise CatalogError('PUBLICATION_INTENT_CONFLICT', [tag]) from None
+        reservations[version] = builder
+    return reservations
+
+
+def _release_number(entry, catalog, requested, reservations, for_delivery):
+    """An interrupted publication always owns its first number, even after midnight."""
+    reserved = {e['version'] for e in catalog.entries if e['agreement_id'] == entry['agreement_id']
+                and e.get('publication')
+                and e['publication']['decision']['candidate_sha256'] == entry['_package_sha256']}
+    reserved.update(reservations)
+    target = entry['source']['target_version']
+    if 'fixed_at' not in entry['source']:
+        if catalog.repository.get('versioning') and not reserved:
+            raise CatalogError('CALENDAR_CANDIDATE_REQUIRED')
+        if requested is None:
+            requested = target
+        if requested != target:
+            raise CatalogError('PUBLICATION_VERSION_MISMATCH')
+        return requested
+    if len(reserved) > 1:
+        raise CatalogError('PUBLICATION_INTENT_CONFLICT', sorted(reserved))
+    try:
+        calendar_versions.parse(target, 'release')
+        planned = target
+    except CatalogError:
+        planned = None  # Existing working drafts can still carry a pre-policy target.
+    today = calendar_versions.day()
+    version = requested or next(iter(reserved), planned or today)
+    calendar_versions.parse(version, 'release')
+    if (reserved and version not in reserved) or (planned and version != planned):
+        raise CatalogError('PUBLICATION_VERSION_MISMATCH', [version])
+    if version < calendar_versions.day(_time(entry['source']['fixed_at'])):
+        raise CatalogError('PUBLICATION_DATE_MISMATCH', [version])
+    if not reserved and (version < today or (for_delivery and version != today)):
+        raise CatalogError('PUBLICATION_DATE_MISMATCH', [version])
+    return version
+
+
+def prepare(root, aid, candidate, version, method, channel, decision, *, for_delivery=False):
+    if calendar_policy.enabled(root):
+        common = gitstore.run(root, ['rev-parse','--path-format=absolute','--git-common-dir']).stdout
+        guard = Path(common.decode().rstrip('\n'))/'.yunxia-publication.guard'
+        # Different worktrees share tags, including reservations for other civil days.
+        with exclusive_guard(guard, code='MAINTENANCE_LOCKED'):
+            return _prepare(root, aid, candidate, version, method, channel, decision, for_delivery)
+    return _prepare(root, aid, candidate, version, method, channel, decision, for_delivery)
+
+
+def _prepare(root, aid, candidate, version, method, channel, decision, for_delivery):
     from . import lifecycle as life
-    life.valid_id(version);_decision(decision)
+    if version is not None:
+        life.valid_id(version)
+    _decision(decision)
     if life.metadata(root,aid)['maintenance'] != 'active': raise CatalogError('MAINTENANCE_INACTIVE')
-    entry=Catalog(root).select(aid,candidate)
+    catalog=Catalog(root)
+    entry=catalog.select(aid,candidate)
     if entry['status'] != 'candidate': raise CatalogError('CANDIDATE_REQUIRED')
     if entry['_package_sha256'] != decision['candidate_sha256']: raise CatalogError('PUBLICATION_CANDIDATE_CHANGED')
-    if version != entry['source']['target_version']: raise CatalogError('PUBLICATION_VERSION_MISMATCH')
+    calendar = 'fixed_at' in entry['source']
+    reservations = _tag_reservations(root, entry) if calendar else {}
+    version = _release_number(entry, catalog, version, reservations, for_delivery)
     if method == 'verified-local-directory':
         destination=Path(channel)
         if destination.is_symlink(): raise CatalogError('PUBLICATION_PATH_INVALID')
@@ -67,8 +156,14 @@ def prepare(root, aid, candidate, version, method, channel, decision):
     builder={'format_version':1,'tool_version':VERSION,
              'implementation_sha256':canonical_sha256({name:sha256((Path(__file__).parent/name).read_bytes()) for name in ('publication.py','common.py')})}
     if previous:
+        if not isinstance(previous.get('publication'), dict):
+            raise CatalogError('FIXED_VERSION_EXISTS', [str(path)])
+        if previous['publication']['decision']['candidate_sha256'] != entry['_package_sha256']:
+            raise CatalogError('PUBLICATION_INTENT_CONFLICT', [str(path)])
         if previous.get('withdrawal') is not None: raise CatalogError('PUBLICATION_WITHDRAWN')
         builder=previous.get('publication',{}).get('builder',builder)
+    elif version in reservations:
+        builder=reservations[version]
     files=_files(entry,version,builder,decision)
     manifest_sha=sha256(files['manifest.json'])
     if method=='github-release':
@@ -80,26 +175,40 @@ def prepare(root, aid, candidate, version, method, channel, decision):
         'builder':builder,'manifest_sha256':manifest_sha,'assets':assets})
     record['source']['tag']=f'{aid}/v{version}'
     if previous:
-        comparable=copy.deepcopy(previous)
-        comparable.pop('withdrawal',None)
-        comparable['status']='prepared'
-        comparable['publication']['state']='prepared'
-        comparable['publication'].pop('receipt',None)
-        if comparable != record: raise CatalogError('PUBLICATION_INTENT_CONFLICT',[str(path)])
+        if _prepared_record(previous) != record: raise CatalogError('PUBLICATION_INTENT_CONFLICT',[str(path)])
         return previous,files
     # Reserve this version before the first external effect. The tag also pins its source.
-    gitstore.ensure_tag(root,record['source']['tag'],record['source']['commit'])
-    life.write(path,json_bytes(record))
+    if calendar:
+        tag, commit = record['source']['tag'], record['source']['commit']
+        message = _intent_message(record, entry['_package_sha256'])
+        if gitstore.create_intent_tag(root, tag, commit, message) != (commit, message):
+            raise CatalogError('PUBLICATION_INTENT_CONFLICT', [tag])
+        try:
+            life.write(path, json_bytes(record))
+        except (OSError, KeyboardInterrupt):
+            raise CatalogError('PUBLICATION_RECOVERY_REQUIRED', [str(path), tag]) from None
+    else:
+        gitstore.ensure_tag(root, record['source']['tag'], record['source']['commit'])
+        life.write(path, json_bytes(record))
     return record,files
 
 
-def _receipt(record, assets, release_id, url):
+def _receipt(record, assets, release_id, url, delivered_at=None):
     if (not isinstance(url,str) or not url.strip()
             or (record['publication']['method']=='github-release' and (type(release_id) is not int or release_id<=0))
             or (record['publication']['method']=='verified-local-directory' and release_id is not None)):
         raise CatalogError('PUBLICATION_RECEIPT_INVALID')
-    return {'verified_at':datetime.now(timezone.utc).isoformat(timespec='microseconds'),
+    instant = calendar_versions.now()
+    receipt = {'verified_at':instant.isoformat(timespec='microseconds'),
             'release_id':release_id,'url':url,'tag_commit':record['source']['commit'],'assets':assets}
+    if delivered_at is not None:
+        frozen = _time(record['source']['fixed_at'])
+        if record['publication']['method'] == 'github-release':
+            frozen = frozen.replace(microsecond=0)  # GitHub returns seconds.
+        if delivered_at > instant or delivered_at < frozen:
+            raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [record['version']])
+        receipt['delivered_at'] = delivered_at.isoformat(timespec='microseconds')
+    return receipt
 
 
 def _complete(root, record, receipt):
@@ -131,17 +240,105 @@ def sync_after_decision(root, aid, result):
             'retry': {'action': 'sync-latest', 'agreement_id': aid}}
 
 
+def _time(value):
+    return calendar_versions.instant(value, code='PUBLICATION_TIME_UNCERTAIN')
+
+
+def _check_delivery_day(version, instant):
+    actual = calendar_versions.day(instant)
+    if actual != version:
+        raise CatalogError('PUBLICATION_DATE_MISMATCH', [version, actual])
+
+
+def _local_calendar_delivery(root, record, files):
+    """Bound the instant of the atomic directory rename, retaining evidence for receipt recovery."""
+    from . import lifecycle as life
+    version = record['version']
+    pub = record['publication']
+    target = Path(pub['channel'])
+    witness = safe_path(root, '.yunxia-delivery-' + pub['manifest_sha256'] + '.json')
+    binding = {'channel': pub['channel'], 'manifest_sha256': pub['manifest_sha256']}
+    evidence = None
+    if witness.exists():
+        if not witness.is_file():
+            raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(witness)])
+        evidence = read_json(witness)
+        if (not isinstance(evidence, dict) or any(evidence.get(k) != v for k,v in binding.items())
+                or set(evidence) - {'channel','manifest_sha256','before','after'}):
+            raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(witness)])
+    if record['status'] == 'released':
+        if not life.tree_matches(target, files):
+            raise CatalogError('PUBLICATION_DELIVERY_CHANGED', [str(target)])
+        delivered_at = _time(pub['receipt']['delivered_at'])
+        if evidence is not None and _time(evidence.get('after')) != delivered_at:
+            raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(witness)])
+        return delivered_at, witness
+
+    if target.exists():
+        observed = calendar_versions.now()
+        if evidence is None:
+            # Matching bytes or a filesystem mtime do not establish a first delivery day.
+            raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(target)])
+        if 'after' not in evidence and not life.tree_matches(target, files):
+            raise CatalogError('PUBLICATION_DELIVERY_CHANGED', [str(target)])
+    else:
+        if evidence is not None:
+            raise CatalogError('PUBLICATION_RECOVERY_REQUIRED', [str(witness), str(target)])
+        _check_delivery_day(version, calendar_versions.now())
+
+        def before_install():
+            nonlocal evidence
+            before = calendar_versions.now()
+            _check_delivery_day(version, before)
+            evidence = dict(binding, before=before.isoformat())
+            atomic_create(witness, json_bytes(evidence))
+            # The journal write can itself span midnight; the rename has not run yet.
+            if calendar_versions.day() != version:
+                witness.unlink()
+                raise CatalogError('PUBLICATION_DATE_MISMATCH', [version])
+
+        life.put_new_tree(target, files, before_install=before_install)
+        observed = calendar_versions.now()
+
+    before = _time(evidence.get('before'))
+    if 'after' not in evidence:
+        # A crash between rename and this write only proves [before, now].
+        evidence['after'] = observed.isoformat()
+        atomic_write(witness, json_bytes(evidence))
+    after = _time(evidence['after'])
+    if after < before or calendar_versions.day(after) != calendar_versions.day(before):
+        raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(witness), str(target)])
+    _check_delivery_day(version, after)
+    if not life.tree_matches(target, files):
+        raise CatalogError('PUBLICATION_DELIVERY_CHANGED', [str(target)])
+    return after, witness
+
+
 def publish_local(root, aid, candidate, version, destination, decision):
     from . import lifecycle as life
-    record,files=prepare(root,aid,candidate,version,'verified-local-directory',str(destination),decision)
+    record,files=prepare(root,aid,candidate,version,'verified-local-directory',str(destination),decision,for_delivery=True)
     target=Path(record['publication']['channel'])
-    if target.exists() and not life.tree_matches(target,files):raise CatalogError('FIXED_VERSION_EXISTS',[str(target)])
-    if not target.exists():life.put_new_tree(target,files)
-    if not life.tree_matches(target,files):raise CatalogError('PUBLICATION_DELIVERY_CHANGED',[str(target)])
-    _complete(root,record,_receipt(record,record['publication']['assets'],None,str(target)))
-    return sync_after_decision(root, aid, {
+    delivered_at, witness = None, None
+    if 'fixed_at' in record['source']:
+        try:
+            delivered_at, witness = _local_calendar_delivery(root, record, files)
+        except (OSError, KeyboardInterrupt):
+            raise CatalogError('PUBLICATION_RECOVERY_REQUIRED', [str(target), record['version']]) from None
+    else:
+        if target.exists() and not life.tree_matches(target,files):raise CatalogError('FIXED_VERSION_EXISTS',[str(target)])
+        if not target.exists():life.put_new_tree(target,files)
+        if not life.tree_matches(target,files):raise CatalogError('PUBLICATION_DELIVERY_CHANGED',[str(target)])
+    receipt = record['publication'].get('receipt') or _receipt(
+        record, record['publication']['assets'], None, str(target), delivered_at)
+    _complete(root, record, receipt)
+    if witness is not None:
+        witness.unlink(missing_ok=True)
+    result = {
         'released': reference(record), 'delivery_verified': True, 'channel': str(target)
-    })
+    }
+    if delivered_at is not None:
+        result['delivered_at'] = receipt['delivered_at']
+    return sync_after_decision(root, aid, result)
 
 
 def _remote_assets(backend, release, expected, allow_missing=False, *, public=False):
@@ -160,7 +357,25 @@ def _remote_assets(backend, release, expected, allow_missing=False, *, public=Fa
         content=backend.download_public(asset) if public else backend.download(asset)
         if not isinstance(content,bytes):raise CatalogError('GITHUB_RESPONSE_INVALID')
         if sha256(content)!=expected[name]:raise CatalogError('PUBLICATION_ASSET_CONFLICT',[name])
-    return missing
+    return by_name
+
+
+def _github_delivery_time(release, assets):
+    """Only attribute a date when both bounds for the complete public set agree."""
+    published = _time(release.get('published_at'))
+    lower = upper = published
+    for asset in assets.values():
+        if asset.get('state') != 'uploaded':
+            raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [asset['name']])
+        created = _time(asset.get('created_at'))
+        updated = _time(asset.get('updated_at'))
+        if updated < created:
+            raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [asset['name']])
+        lower = max(lower, created)
+        upper = max(upper, updated)
+    if calendar_versions.day(lower) != calendar_versions.day(upper):
+        raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [release['tag_name']])
+    return upper
 
 
 def _committed_registry(root, record, backend):
@@ -190,7 +405,7 @@ def _committed_registry(root, record, backend):
         # Preserved candidates and revision bases must be usable after cloning
         # the published registry, including their independently pinned tags.
         if rel!=selected['_manifest'] and entry['source']['tag'] is not None:
-            tags[entry['source']['tag']]=entry['source']['commit']
+            tags[entry['source']['tag']]=(entry['source']['commit'], 'fixed_at' in entry['source'])
         if entry['source']['tag'] is None:untagged_sources.add(entry['source']['commit'])
         base=entry['source'].get('snapshot',{}).get('agreement',{}).get('base')
         if base is not None:pending.append(catalog.resolve(base))
@@ -217,7 +432,10 @@ def _committed_registry(root, record, backend):
     if catalog.migration is not None:
         retained=catalog.migration['retained_history']
         backend.verify_history_ref(retained['ref'],retained['commit'])
-    for tag,expected in sorted(tags.items()):
+    for tag,(expected, calendar) in sorted(tags.items()):
+        if calendar:
+            backend.ensure_annotated_tag(root, tag, expected, create=False)
+            continue
         actual=backend.tag_commit(tag)
         if actual is None:raise CatalogError('PUBLICATION_DEPENDENCY_TAG_NOT_PUSHED',[tag])
         if actual!=expected:raise CatalogError('PUBLICATION_TAG_CONFLICT',[tag])
@@ -227,14 +445,23 @@ def _committed_registry(root, record, backend):
 def publish_github(root, aid, candidate, version, repository, decision, backend=None):
     from .github import GitHub, validate_release
     backend=backend or GitHub(repository)
-    record,files=prepare(root,aid,candidate,version,'github-release',repository,decision)
+    record,files=prepare(root,aid,candidate,version,'github-release',repository,decision,for_delivery=True)
     _committed_registry(root,record,backend)
     backend.require_public_repository()
     tag,commit=record['source']['tag'],record['source']['commit']
-    backend.ensure_tag(tag,commit)
+    calendar = 'fixed_at' in record['source']
+    version = record['version']
     release=backend.release(tag)
+    if release is not None:
+        validate_release(release)
     if release is None and record['status']=='released':
         raise CatalogError('PUBLICATION_NOT_PUBLIC')
+    if calendar and (release is None or release.get('draft') is True):
+        _check_delivery_day(version, calendar_versions.now())
+    if calendar:
+        backend.ensure_annotated_tag(root, tag, commit, create=record['status'] != 'released')
+    else:
+        backend.ensure_tag(tag,commit)
     if release is None:
         release=backend.create_draft(tag,commit,f'{record["display_name"]} {version}',record.get('notes',''))
     validate_release(release)
@@ -246,9 +473,12 @@ def publish_github(root, aid, candidate, version, repository, decision, backend=
             raise CatalogError('PUBLICATION_RELEASE_CONFLICT')
     expected=record['publication']['assets']
     if release.get('draft') is True:
-        missing=_remote_assets(backend,release,expected,allow_missing=True)
+        existing=_remote_assets(backend,release,expected,allow_missing=True)
+        missing=set(expected)-set(existing)
         for name in sorted(missing):backend.upload(tag,name,files[name])
         _remote_assets(backend,release,expected)
+        if calendar:
+            _check_delivery_day(version, calendar_versions.now())
         validate_release(backend.publish(release))
     release_id=release['id']
     release=backend.release(tag)
@@ -256,15 +486,28 @@ def publish_github(root, aid, candidate, version, repository, decision, backend=
     validate_release(release)
     if release['draft'] is not False:raise CatalogError('PUBLICATION_NOT_PUBLIC')
     if release['tag_name']!=tag or release['id']!=release_id:raise CatalogError('PUBLICATION_RELEASE_CONFLICT')
-    if backend.tag_commit(tag)!=commit:raise CatalogError('PUBLICATION_TAG_CONFLICT')
-    _remote_assets(backend,release,expected,public=True)
-    receipt=_receipt(record,expected,release['id'],release.get('html_url',''))
+    if calendar:
+        backend.ensure_annotated_tag(root, tag, commit, create=False)
+    elif backend.tag_commit(tag)!=commit:
+        raise CatalogError('PUBLICATION_TAG_CONFLICT')
+    public_assets = _remote_assets(backend,release,expected,public=True)
+    delivered_at = None
+    if calendar:
+        if record['status'] == 'released':
+            delivered_at = _time(record['publication']['receipt']['delivered_at'])
+        else:
+            delivered_at = _github_delivery_time(release, public_assets)
+            _check_delivery_day(version, delivered_at)
+    receipt=record['publication'].get('receipt') or _receipt(record,expected,release['id'],release.get('html_url',''),delivered_at)
     _complete(root,record,receipt)
-    return sync_after_decision(root, aid, {
+    result = {
         'released': reference(record), 'delivery_verified': True, 'channel': repository,
         'registry_sync_required': record['status'] != 'released',
         'release_id': release['id'], 'url': release.get('html_url', '')
-    })
+    }
+    if delivered_at is not None:
+        result['delivered_at'] = receipt['delivered_at']
+    return sync_after_decision(root, aid, result)
 
 
 def verify_publication(root, aid, version, backend=None):
@@ -280,7 +523,10 @@ def verify_publication(root, aid, version, backend=None):
         if len(candidates)!=1:raise CatalogError('PUBLICATION_CANDIDATE_MISSING')
         files=_files(candidates[0],version,pub['builder'],pub['decision'])
         if not life.tree_matches(Path(pub['channel']),files):raise CatalogError('PUBLICATION_DELIVERY_CHANGED')
-        return {'publication_verified':True,'channel':pub['channel']}
+        result = {'publication_verified':True, 'channel':pub['channel']}
+        if 'delivered_at' in pub['receipt']:
+            result['delivered_at'] = pub['receipt']['delivered_at']
+        return result
     backend=backend or GitHub(pub['channel'])
     _committed_registry(root,record,backend)
     backend.require_public_repository()
@@ -289,9 +535,15 @@ def verify_publication(root, aid, version, backend=None):
     validate_release(release)
     if release['tag_name']!=tag or release.get('id')!=pub['receipt']['release_id'] or release.get('draft') is not False:
         raise CatalogError('PUBLICATION_NOT_PUBLIC')
-    if backend.tag_commit(tag)!=record['source']['commit']:raise CatalogError('PUBLICATION_TAG_CONFLICT')
+    if 'fixed_at' in record['source']:
+        backend.ensure_annotated_tag(root, tag, record['source']['commit'], create=False)
+    elif backend.tag_commit(tag)!=record['source']['commit']:
+        raise CatalogError('PUBLICATION_TAG_CONFLICT')
     _remote_assets(backend,release,pub['assets'],public=True)
-    return {'publication_verified':True,'registry_sync_verified':True,'channel':pub['channel']}
+    result = {'publication_verified':True,'registry_sync_verified':True,'channel':pub['channel']}
+    if 'delivered_at' in pub['receipt']:
+        result['delivered_at'] = pub['receipt']['delivered_at']
+    return result
 
 
 def _latest_entry(entries, aid):

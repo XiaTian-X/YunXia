@@ -4,14 +4,16 @@ import os
 import re
 from datetime import date
 from ..common import CatalogError, safe_path, sha256, segment, canonical_sha256, valid_relative_path, parse_json, json_bytes
-from .. import gitstore
+from .. import calendar_policy, calendar_versions, gitstore
 
 REFERENCE_KEYS = {'agreement_id', 'version', 'sha256'}
 MIGRATION_PATH = 'provenance/repository-migration.json'
 
 
 def validate_repository(data):
-    if (not isinstance(data, dict) or set(data) != {'format_version', 'repository_id', 'migration'}
+    required = {'format_version', 'repository_id', 'migration'}
+    if (not isinstance(data, dict) or not required <= data.keys() or data.keys() - required - {'versioning'}
+            or ('versioning' in data and data['versioning'] != calendar_policy.POLICY)
             or type(data['format_version']) is not int or data['format_version'] != 1
             or not segment(data['repository_id'])
             or data['migration'] not in (None, MIGRATION_PATH)):
@@ -57,7 +59,13 @@ def validate_review_record(review):
         raise CatalogError('REVIEW_FORMAT')
     if review['decision'] == 'approved' and issues:
         raise CatalogError('REVIEW_HAS_OPEN_ISSUES')
-    snapshot = review['source_snapshot']
+    validate_source_snapshot(review['source_snapshot'])
+    if review['source_sha256'] != canonical_sha256(review['source_snapshot']):
+        raise CatalogError('REVIEW_FORMAT')
+    return review
+
+
+def validate_source_snapshot(snapshot):
     if not isinstance(snapshot, dict) or not isinstance(snapshot.get('agreement'), dict) or not isinstance(snapshot.get('files'), dict):
         raise CatalogError('REVIEW_FORMAT')
     if type(snapshot.get('format_version')) is not int or snapshot['format_version']!=1 or snapshot.keys()-{'format_version','agreement','files','dependencies'}:
@@ -79,9 +87,6 @@ def validate_review_record(review):
         raise CatalogError('REVIEW_FORMAT')
     if any(not valid_relative_path(k) or not isinstance(v, str) or not re.fullmatch('[0-9a-f]{64}', v) for k, v in files.items()):
         raise CatalogError('REVIEW_FORMAT')
-    if review['source_sha256'] != canonical_sha256(snapshot):
-        raise CatalogError('REVIEW_FORMAT')
-    return review
 
 
 def validate_committed_review_files(root, commit, agreement_id, files, *,
@@ -167,6 +172,7 @@ class Catalog:
         self.root = Path(root) if root is not None else default_root()
         self.inputs, self.blobs, self.entries, self.recommended_by_agreement = {}, {}, [], {}
         self._blob_cache = {}
+        self._policy_cache = {}
         self._head = None
         self._commit = commit
         self._tree = None
@@ -217,6 +223,8 @@ class Catalog:
             m=self._json(rel)
             if not isinstance(m,dict) or not {'agreement_id','name','kind','recommended'}<=m.keys() or m['agreement_id']!=folder.name or not all(isinstance(m[k],str) and m[k].strip() for k in ('name','kind')):
                 raise CatalogError('AGREEMENT_FORMAT',[rel])
+            if not self.bundled and self.repository.get('versioning') == calendar_policy.POLICY:
+                calendar_policy.validate_target(self.root, folder.name, m.get('target_version'), self._head)
             identities.add(m['agreement_id']);self.agreements[rel]=m
             if m.get('base') is not None:
                 validate_reference(m['base'])
@@ -299,13 +307,27 @@ class Catalog:
     def _control_history(self, rel, current):
         """The root marker and migration cannot be erased, even on a merged branch."""
         roots=[self._head] if self._head is not None else []
+        legacy_commits = []
+        policy_commits = []
         for commit in self._history_commits(rel, roots):
             try:
                 before=parse_json(gitstore.read_blob(self.root,commit,rel).decode('utf-8'))
             except (CatalogError, ValueError):
                 raise CatalogError('REPOSITORY_HISTORY_CHANGED', [rel]) from None
+            if rel == 'repository.json' and 'versioning' in current:
+                if before == {k: v for k, v in current.items() if k != 'versioning'}:
+                    legacy_commits.append(commit)
+                    continue
+                policy_commits.append(commit)
             if before!=current:
                 raise CatalogError('REPOSITORY_HISTORY_CHANGED', [rel])
+        # An old marker is valid before adoption or on a parallel legacy branch.
+        # A later removal followed by reactivation must remain detectable.
+        for legacy in legacy_commits:
+            for adopted in policy_commits:
+                result = gitstore.run(self.root, ['merge-base', '--is-ancestor', adopted, legacy], False)
+                if result.returncode != 1:
+                    raise CatalogError('REPOSITORY_HISTORY_CHANGED', [rel])
 
     def _migration_history(self):
         path=self.repository['migration']
@@ -412,12 +434,13 @@ class Catalog:
         ref=reference(m)
         if (aid,version)!=(ref['agreement_id'],ref['version']):raise CatalogError('RELEASE_IDENTITY_MISMATCH',[rel])
         if any(reference(e)==ref for e in self.entries):raise CatalogError('DUPLICATE_AGREEMENT_VERSION')
-        if not all(isinstance(m.get(k),str) and m[k].strip() for k in ('display_name','kind')) or m.get('status') not in ('imported-draft','candidate','prepared','released'):
+        if not all(isinstance(m.get(k),str) and m[k].strip() for k in ('display_name','kind')) or m.get('status') not in ('imported-draft','fixed-draft','candidate','prepared','released'):
             raise CatalogError('RELEASE_FORMAT',[rel])
         source=m.get('source');files=m.get('files')
-        if not isinstance(source,dict) or not {'commit','tag','files'}<=source.keys() or source.keys()-{'commit','tag','files','snapshot','source_sha256','target_version','provenance','metadata_sha256'}:
+        if not isinstance(source,dict) or not {'commit','tag','files'}<=source.keys() or source.keys()-{'commit','tag','files','snapshot','source_sha256','target_version','provenance','metadata_sha256','fixed_at'}:
             raise CatalogError('RELEASE_FORMAT',[rel])
         if not isinstance(source['commit'],str) or not gitstore.OID.fullmatch(source['commit']):raise CatalogError('GIT_COMMIT_INVALID',[rel])
+        self._calendar_identity(m, rel)
         if not isinstance(source['files'],dict) or not isinstance(files,dict) or files.get('text.txt')!=m['sha256']:
             raise CatalogError('RELEASE_FORMAT',[rel])
         if any(not valid_relative_path(k) or '/' in k or k=='release.json' or not isinstance(v,str) or not re.fullmatch('[0-9a-f]{64}',v) for k,v in files.items()):raise CatalogError('RELEASE_FORMAT',[rel])
@@ -445,11 +468,23 @@ class Catalog:
         try:body.decode('utf-8')
         except UnicodeError:raise CatalogError('CATALOG_TEXT_INVALID') from None
         if not body.strip():raise CatalogError('CATALOG_TEXT_INVALID')
-        if m['status']!='imported-draft':
+        if m['status']=='fixed-draft':
+            if 'review' in m or set(files) != ({'text.txt', 'adoption.md', 'notes.md'} if 'notes' in m else {'text.txt','adoption.md'}):
+                raise CatalogError('DRAFT_SNAPSHOT_INVALID', [rel])
+            self._check_source_snapshot(m, rel, bases)
+        elif m['status']!='imported-draft':
             self._review(m,rel,bases)
         elif any(k in m for k in ('review','notes')) or m.get('publication') is not None:
             raise CatalogError('RELEASE_FORMAT',[rel])
+        if not self.bundled and 'fixed_at' in source and m['status'] in ('fixed-draft', 'candidate'):
+            from ..lifecycle import verify_snapshot_tag
+            verify_snapshot_tag(self.root, m)
         self._publication(m,rel)
+        if not self.bundled and 'fixed_at' in source and m['status'] in ('prepared', 'released'):
+            from ..publication import _intent_message
+            message = _intent_message(m, m['publication']['decision']['candidate_sha256'])
+            if gitstore.tagged_intent(self.root, source['tag']) != (source['commit'], message):
+                raise CatalogError('PUBLICATION_INTENT_CONFLICT', [source['tag']])
         withdrawal=m.get('withdrawal')
         if withdrawal is not None:
             if m['status']!='released' or not isinstance(withdrawal,dict) or set(withdrawal)!={'date','reason','confirmed_by'} or not all(isinstance(x,str) and x.strip() for x in withdrawal.values()):raise CatalogError('WITHDRAWAL_FORMAT',[rel])
@@ -460,11 +495,49 @@ class Catalog:
             _package_sha256=canonical_sha256({k:sha256(v) for k,v in payload.items()})))
         if not self.bundled:self._frozen_record(m,rel)
 
+    def _policy_at(self, commit):
+        if commit not in self._policy_cache:
+            try:
+                marker = parse_json(gitstore.read_blob(self.root, commit, 'repository.json'))
+            except CatalogError as error:
+                # Preserved pre-split history predates the protocol repository marker.
+                if error.code != 'GIT_SOURCE_UNAVAILABLE':
+                    raise
+                marker = {}
+            except ValueError:
+                raise CatalogError('PROTOCOL_REPOSITORY_FORMAT', ['repository.json']) from None
+            if not isinstance(marker, dict):
+                raise CatalogError('PROTOCOL_REPOSITORY_FORMAT', ['repository.json'])
+            self._policy_cache[commit] = marker.get('versioning')
+        return self._policy_cache[commit]
+
+    def _calendar_identity(self, record, rel):
+        source = record['source']
+        status = record['status']
+        if 'fixed_at' not in source:
+            if status == 'fixed-draft':
+                raise CatalogError('CALENDAR_VERSION_REQUIRED', [rel])
+            return
+        if status == 'imported-draft' or (not self.bundled and self._policy_at(source['commit']) != calendar_policy.POLICY):
+            raise CatalogError('CALENDAR_SOURCE_INVALID', [rel])
+        stage = {'fixed-draft': 'draft', 'candidate': 'rc'}.get(status, 'release')
+        calendar_versions.parse(record['version'], stage)
+        fixed = calendar_versions.instant(source['fixed_at'], code='CALENDAR_SOURCE_INVALID', paths=[rel])
+        day = calendar_versions.day(fixed)
+        if stage == 'release':
+            if record['version'] < day:
+                raise CatalogError('CALENDAR_SOURCE_INVALID', [rel])
+        elif record['version'].split('-', 1)[0] != day:
+            raise CatalogError('CALENDAR_SOURCE_INVALID', [rel])
+
     def _frozen_record(self,m,rel):
         """Preserve every reachable committed fact, including merged side branches."""
         commits=self._history_commits(rel, self.history_roots)
         fixed={'format_version','agreement_id','version','sha256','display_name','kind','source','files','notes','review'}
-        transitions={'imported-draft':{'imported-draft'},'candidate':{'candidate'},'prepared':{'prepared','released'},'released':{'released'}}
+        transitions={'imported-draft':{'imported-draft'},'fixed-draft':{'fixed-draft'},'candidate':{'candidate'},'prepared':{'prepared','released'},'released':{'released'}}
+        # Grandfather only versions that actually existed before the repository
+        # opted in. Pointing a new record at an old source commit is insufficient.
+        legacy_proof_needed = self.repository.get('versioning') == calendar_policy.POLICY and 'fixed_at' not in m['source']
         for commit in commits:
             try:baseline=parse_json(gitstore.read_blob(self.root,commit,rel).decode('utf-8'))
             except CatalogError as error:
@@ -474,6 +547,8 @@ class Catalog:
             if not isinstance(baseline,dict) or baseline.get('format_version')!=2:raise CatalogError('REGISTRY_BASELINE_INVALID',[rel])
             if baseline.get('publication') is not None and not isinstance(baseline['publication'],dict):raise CatalogError('REGISTRY_BASELINE_INVALID',[rel])
             if any(baseline.get(k)!=m.get(k) for k in fixed):raise CatalogError('VERSION_IDENTITY_CHANGED',[rel])
+            if legacy_proof_needed and self._policy_at(commit) is None:
+                legacy_proof_needed = False
             if m['status'] not in transitions.get(baseline.get('status'),set()):raise CatalogError('VERSION_STATE_CHANGED',[rel])
             if baseline.get('publication') is not None:
                 before={k:v for k,v in baseline['publication'].items() if k not in ('state','receipt')}
@@ -481,15 +556,23 @@ class Catalog:
                 if before!=after or ('receipt' in baseline['publication'] and baseline['publication']['receipt']!=m['publication'].get('receipt')):
                     raise CatalogError('PUBLICATION_RECORD_CONFLICT',[rel])
             if baseline.get('withdrawal') is not None and baseline['withdrawal']!=m.get('withdrawal'):raise CatalogError('WITHDRAWAL_RECORD_CHANGED',[rel])
+        if legacy_proof_needed:
+            raise CatalogError('CALENDAR_VERSION_REQUIRED', [rel])
 
     def _publication_bindings(self):
         from ..publication import _files, _archive
+        calendar_releases = {}
         for entry in self.entries:
             if entry['status'] not in ('prepared','released'):continue
             pub=entry['publication']
             candidates=[e for e in self.entries if e['agreement_id']==entry['agreement_id'] and e['status']=='candidate' and e['_package_sha256']==pub['decision']['candidate_sha256']]
             if len(candidates)!=1:raise CatalogError('PUBLICATION_CANDIDATE_MISSING',[entry['_manifest']])
             candidate=candidates[0]
+            if 'fixed_at' in candidate['source']:
+                key = (candidate['agreement_id'], candidate['version'])
+                if key in calendar_releases:
+                    raise CatalogError('PUBLICATION_INTENT_CONFLICT', [calendar_releases[key], entry['_manifest']])
+                calendar_releases[key] = entry['_manifest']
             for key in ('sha256','display_name','kind','files','notes','review'):
                 if candidate.get(key)!=entry.get(key):raise CatalogError('PUBLICATION_CANDIDATE_CHANGED',[entry['_manifest']])
             if {k:v for k,v in candidate['source'].items() if k!='tag'}!={k:v for k,v in entry['source'].items() if k!='tag'}:
@@ -505,16 +588,41 @@ class Catalog:
         try:validate_review_record(r)
         except CatalogError:raise CatalogError('RELEASE_REVIEW_INVALID',[rel]) from None
         if r['decision']!='approved' or r['open_issues'] or r['source_snapshot']!=snapshot or s.get('source_sha256')!=canonical_sha256(snapshot):raise CatalogError('RELEASE_REVIEW_INVALID',[rel])
+        self._check_source_snapshot(m, rel, bases)
+
+    def _check_source_snapshot(self, m, rel, bases):
+        s = m['source']
+        snapshot = s.get('snapshot')
+        if m['status'] == 'fixed-draft':
+            try:
+                validate_source_snapshot(snapshot)
+            except CatalogError:
+                raise CatalogError('DRAFT_SNAPSHOT_INVALID', [rel]) from None
+            if s.get('source_sha256') != canonical_sha256(snapshot):
+                raise CatalogError('DRAFT_SNAPSHOT_INVALID', [rel])
         a=snapshot['agreement'];fs=snapshot['files']
         if (a['agreement_id'],a['name'],a['kind'],a['target_version'])!=(m['agreement_id'],m['display_name'],m['kind'],s.get('target_version')):raise CatalogError('RELEASE_REVIEW_INVALID',[rel])
-        if m['status'] in ('prepared','released') and m['version']!=s['target_version']:raise CatalogError('RELEASE_REVIEW_INVALID',[rel])
+        if 'fixed_at' in s and not self.bundled:
+            # The Git repository proves grandfathered targets; the bundle retains
+            # their verified source metadata, even for date-looking old names.
+            calendar_policy.validate_target(self.root, m['agreement_id'], s['target_version'], s['commit'])
+        if m['status'] in ('prepared','released') and m['version']!=s['target_version']:
+            if 'fixed_at' not in s:
+                raise CatalogError('RELEASE_REVIEW_INVALID',[rel])
+            try:
+                calendar_versions.parse(s['target_version'], 'release')
+            except CatalogError:
+                pass  # The reviewed working target was automatic or predates date versions.
+            else:
+                raise CatalogError('RELEASE_REVIEW_INVALID', [rel])
         if any(fs.get(k)!=m['files'][k] for k in ('text.txt','adoption.md')):raise CatalogError('RELEASE_REVIEW_INVALID',[rel])
         prefix=f"agreements/{m['agreement_id']}/"
         if s['files']!={k:prefix+k for k in ('text.txt','adoption.md')}:raise CatalogError('RELEASE_REVIEW_INVALID',[rel])
         try:
             metadata=parse_json(self._blob(s['commit'],prefix+'agreement.json',s.get('metadata_sha256')).decode('utf-8'))
         except (ValueError,UnicodeError):raise CatalogError('RELEASE_REVIEW_INVALID',[rel]) from None
-        if not isinstance(metadata,dict) or metadata.get('review')!=r or any(metadata.get(k)!=a[k] for k in ('agreement_id','name','kind','purpose','target_version')) or metadata.get('base')!=a.get('base'):
+        if (not isinstance(metadata,dict) or (m['status'] != 'fixed-draft' and metadata.get('review') != m.get('review'))
+                or any(metadata.get(k)!=a[k] for k in ('agreement_id','name','kind','purpose','target_version')) or metadata.get('base')!=a.get('base')):
             raise CatalogError('RELEASE_REVIEW_INVALID',[rel])
         dependencies=snapshot.get('dependencies',{})
         if set(validate_review_dependencies(metadata.get('review_dependencies',[])))!=set(dependencies):raise CatalogError('RELEASE_REVIEW_INVALID',[rel])
@@ -542,7 +650,19 @@ class Catalog:
         if not isinstance(builder,dict) or set(builder)!={'format_version','tool_version','implementation_sha256'} or type(builder.get('format_version')) is not int or builder['format_version']!=1 or not isinstance(builder.get('tool_version'),str) or not builder['tool_version'].strip() or not isinstance(builder.get('implementation_sha256'),str) or not re.fullmatch('[0-9a-f]{64}',builder['implementation_sha256']):raise CatalogError('RELEASE_PUBLICATION_REQUIRED',[rel])
         if m['status']=='released':
             receipt=p.get('receipt')
-            if not isinstance(receipt,dict) or set(receipt)!={'verified_at','release_id','url','tag_commit','assets'} or receipt.get('tag_commit')!=m['source']['commit'] or receipt.get('assets')!=p['assets'] or not isinstance(receipt.get('verified_at'),str) or not receipt['verified_at'].strip() or not isinstance(receipt.get('url'),str) or not receipt['url'].strip():raise CatalogError('RELEASE_PUBLICATION_REQUIRED',[rel])
+            fields = {'verified_at','release_id','url','tag_commit','assets'}
+            if 'fixed_at' in m['source']:
+                fields.add('delivered_at')
+            if not isinstance(receipt,dict) or set(receipt)!=fields or receipt.get('tag_commit')!=m['source']['commit'] or receipt.get('assets')!=p['assets'] or not isinstance(receipt.get('verified_at'),str) or not receipt['verified_at'].strip() or not isinstance(receipt.get('url'),str) or not receipt['url'].strip():raise CatalogError('RELEASE_PUBLICATION_REQUIRED',[rel])
+            if 'delivered_at' in receipt:
+                delivered = calendar_versions.instant(receipt['delivered_at'], code='PUBLICATION_DELIVERY_DATE_INVALID', paths=[rel])
+                verified = calendar_versions.instant(receipt['verified_at'], code='PUBLICATION_DELIVERY_DATE_INVALID', paths=[rel])
+                fixed = calendar_versions.instant(m['source']['fixed_at'], code='CALENDAR_SOURCE_INVALID', paths=[rel])
+                if p['method'] == 'github-release' and delivered.microsecond == 0:
+                    # The channel reports whole seconds, including the freeze second.
+                    fixed = fixed.replace(microsecond=0)
+                if calendar_versions.day(delivered) != m['version'] or not fixed <= delivered <= verified:
+                    raise CatalogError('PUBLICATION_DELIVERY_DATE_INVALID', [rel])
             if p['method']=='github-release' and (type(receipt['release_id']) is not int or receipt['release_id']<=0):raise CatalogError('RELEASE_PUBLICATION_REQUIRED',[rel])
             if p['method']=='verified-local-directory' and receipt['release_id'] is not None:raise CatalogError('RELEASE_PUBLICATION_REQUIRED',[rel])
         elif 'receipt' in p:raise CatalogError('RELEASE_PUBLICATION_REQUIRED',[rel])

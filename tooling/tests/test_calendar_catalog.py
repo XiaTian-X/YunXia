@@ -1,0 +1,143 @@
+"""Read date-version records from Git and from a standalone catalog."""
+import copy
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from yunxia import calendar_policy, calendar_versions, gitstore, lifecycle, publication, sources
+from yunxia.catalog import Catalog, reference
+from yunxia.common import CatalogError, canonical_sha256, json_bytes, sha256
+from support import approve, copy_catalog, git_commit
+
+
+class CalendarCatalog(unittest.TestCase):
+    def setUp(self):
+        sandbox = tempfile.TemporaryDirectory()
+        self.addCleanup(sandbox.cleanup)
+        self.sandbox = Path(sandbox.name)
+        self.root = copy_catalog(self.sandbox / 'repo')
+        metadata = self.root / 'agreements/yunxia-license/agreement.json'
+        previous = json.loads(metadata.read_bytes())
+        previous['target_version'] = '2025.2.3'
+        metadata.write_bytes(json_bytes(previous))
+        git_commit(self.root, 'Set a date-looking working target under the old convention')
+        calendar_policy.enable(self.root, 'fixture-repository')
+        git_commit(self.root, 'Enable date versions in the fixture')
+
+    def export(self, catalog):
+        bundle = self.sandbox / 'catalog'
+        for rel, content in catalog.export_files().items():
+            file = bundle / rel
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(content)
+        return bundle
+
+    def test_legacy_records_need_pre_policy_registration(self):
+        family = self.root / 'registry/yunxia-license'
+        old = json.loads((family / '0.9.3-draft.2.json').read_bytes())
+        self.assertEqual(Catalog(self.root).resolve(reference(old))['status'], 'imported-draft')
+        old['version'] = '0.9.3-draft.99'
+        path = family / (old['version'] + '.json')
+        path.write_bytes(json_bytes(old))
+        for committed in (False, True):
+            with self.subTest(committed=committed):
+                if committed:
+                    git_commit(self.root, 'Attempt new legacy record with pre-policy source')
+                with self.assertRaises(CatalogError) as error:
+                    Catalog(self.root)
+                self.assertEqual(error.exception.code, 'CALENDAR_VERSION_REQUIRED')
+
+    def test_fixed_draft_round_trip_and_unreviewed_evidence(self):
+        # An ordinary draft may carry an existing approved review in the source
+        # metadata, but the snapshot does not advertise that as its own approval.
+        approve(self.root, 'yunxia-license')
+        lifecycle.fix_draft(self.root, 'yunxia-license')
+        catalog = Catalog(self.root)
+        entry, = [e for e in catalog.entries if e['status'] == 'fixed-draft']
+        self.assertIsNone(entry['publication'])
+        self.assertNotIn('review', entry)
+        self.assertEqual(set(entry['_payload']), {'text.txt','adoption.md','release.json'})
+        self.assertEqual(entry['source']['target_version'], '2025.2.3')
+        bundle = self.export(catalog)
+        self.assertEqual(Catalog(bundle).resolve(reference(entry))['_payload'], entry['_payload'])
+        # A lightweight tag peeling to the correct commit loses the fixed intent.
+        tagref = ('refs/tags/' + entry['source']['tag']).encode()
+        remote = {tagref: entry['source']['commit']}
+        with self.assertRaises(CatalogError) as error:
+            sources._verify_remote_assets(self.root, {'id':'fixture'}, catalog, remote)
+        self.assertEqual(error.exception.code, 'SOURCE_TAG_REMOTE_CHANGED')
+
+        path = self.root / entry['_manifest']
+        original = json.loads(path.read_bytes())
+        changed = copy.deepcopy(original)
+        del changed['source']['snapshot']['files']['design.md']
+        changed['source']['source_sha256'] = canonical_sha256(changed['source']['snapshot'])
+        path.write_bytes(json_bytes(changed))
+        with self.assertRaises(CatalogError) as error:
+            Catalog(self.root)
+        self.assertEqual(error.exception.code, 'DRAFT_SNAPSHOT_INVALID')
+        changed = copy.deepcopy(original)
+        del changed['source']['fixed_at']
+        path.write_bytes(json_bytes(changed))
+        with self.assertRaises(CatalogError) as error:
+            Catalog(self.root)
+        self.assertEqual(error.exception.code, 'CALENDAR_VERSION_REQUIRED')
+
+    def test_candidate_freeze_time_cannot_be_replaced_by_another_shanghai_day(self):
+        approve(self.root, 'yunxia-license')
+        lifecycle.freeze(self.root, 'yunxia-license', None, 'Date-based fixture candidate')
+        entry, = [e for e in Catalog(self.root).entries if e['status'] == 'candidate']
+        path = self.root / entry['_manifest']
+        record = json.loads(path.read_bytes())
+        fixed = datetime.fromisoformat(record['source']['fixed_at'])
+        self.assertTrue(record['version'].startswith(calendar_versions.day(fixed) + '-rc.'))
+        record['source']['fixed_at'] = (fixed.astimezone(timezone.utc) + timedelta(days=1)).isoformat()
+        path.write_bytes(json_bytes(record))
+        with self.assertRaises(CatalogError) as error:
+            Catalog(self.root)
+        self.assertEqual(error.exception.code, 'CALENDAR_SOURCE_INVALID')
+
+    def test_date_receipt_must_prove_the_delivery_day_even_in_offline_mode(self):
+        approve(self.root, 'yunxia-license')
+        lifecycle.freeze(self.root, 'yunxia-license', None, 'Date-based fixture candidate')
+        candidate, = [e for e in Catalog(self.root).entries if e['status'] == 'candidate']
+        decision = {'date':'2026-11-22', 'basis':'Fictional test', 'confirmed_by':'Fixture',
+                    'candidate_sha256':candidate['_package_sha256']}
+        lifecycle.publish(self.root, 'yunxia-license', candidate['version'], None,
+                          self.sandbox / 'delivery', decision)
+        catalog = Catalog(self.root)
+        released, = [e for e in catalog.entries if e['status'] == 'released']
+        bundle = self.export(catalog)
+        self.assertEqual(Catalog(bundle).resolve(reference(released))['_payload'], released['_payload'])
+        path = bundle / released['_manifest']
+        record = json.loads(path.read_bytes())
+        receipt = record['publication']['receipt']
+        delivered = datetime.fromisoformat(receipt['delivered_at'])
+        self.assertEqual(calendar_versions.day(delivered), record['version'])
+        duplicate = copy.deepcopy(record)
+        duplicate['version'] = calendar_versions.day(delivered + timedelta(days=1))
+        duplicate['status'] = duplicate['publication']['state'] = 'prepared'
+        del duplicate['publication']['receipt']
+        pub = duplicate['publication']
+        files = publication._files(candidate, duplicate['version'], pub['builder'], pub['decision'])
+        pub['assets'] = {name: sha256(content) for name, content in files.items()}
+        pub['manifest_sha256'] = pub['assets']['manifest.json']
+        tag = 'yunxia-license/v' + duplicate['version']
+        duplicate['source']['tag'] = tag
+        message = publication._intent_message(duplicate, candidate['_package_sha256'])
+        gitstore.create_intent_tag(self.root, tag, duplicate['source']['commit'], message)
+        (self.root / 'registry/yunxia-license' / (duplicate['version']+'.json')).write_bytes(json_bytes(duplicate))
+        with self.assertRaises(CatalogError) as error:
+            Catalog(self.root)
+        self.assertEqual(error.exception.code, 'PUBLICATION_INTENT_CONFLICT')
+        for delta in (-1, 1):
+            with self.subTest(delta=delta):
+                receipt['delivered_at'] = (delivered + timedelta(days=delta)).isoformat()
+                path.write_bytes(json_bytes(record))
+                with self.assertRaises(CatalogError) as error:
+                    Catalog(bundle)
+                self.assertEqual(error.exception.code, 'PUBLICATION_DELIVERY_DATE_INVALID')

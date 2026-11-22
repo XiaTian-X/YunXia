@@ -229,14 +229,21 @@ def _verify_remote_history(path, row, refs):
 
 def _verify_remote_assets(path, row, catalog, refs):
     """A fresh clone must be able to resolve every registry source."""
-    expected = {'refs/tags/' + entry['source']['tag']: entry['source']['commit']
-                for entry in catalog.entries if entry['source']['tag'] is not None}
-    for name, commit in expected.items():
+    for entry in catalog.entries:
+        source = entry['source']
+        if source['tag'] is None:
+            continue
+        name = 'refs/tags/' + source['tag']
         ref = name.encode()
         if ref not in refs:
             raise CatalogError('SOURCE_TAG_REMOTE_MISSING', [row['id'], name])
-        if refs.get(ref + b'^{}', refs[ref]) != commit:
+        if refs.get(ref + b'^{}', refs[ref]) != source['commit']:
             raise CatalogError('SOURCE_TAG_REMOTE_CHANGED', [row['id'], name])
+        if 'fixed_at' in source:
+            # The date and allocation are retained in the annotated tag itself.
+            oid = gitstore.run(path, ['rev-parse','--verify',name]).stdout.decode().strip()
+            if refs[ref] != oid:
+                raise CatalogError('SOURCE_TAG_REMOTE_CHANGED', [row['id'], name])
     untagged = {entry['source']['commit'] for entry in catalog.entries
                 if entry['source']['tag'] is None}
     for commit in sorted(untagged - {row['commit']}):
