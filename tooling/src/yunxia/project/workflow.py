@@ -19,6 +19,7 @@ from ..catalog import Catalog, reference, validate_reference, default_root
 from ..common import CatalogError, sha256 as digest, json_bytes as encoded, canonical_sha256 as fingerprint
 from ..common import DuplicateJSONKey, parse_json, valid_relative_path, atomic_write, atomic_create, exclusive_guard
 from .. import VERSION
+from ..adapters import valid_alternate_name
 
 STATE_VERSION = 3
 UNIT = 'main'
@@ -31,7 +32,7 @@ PRIVATE_DIRS = {'.ssh', '.aws', '.kube', '.gnupg'}
 SECRET_PATTERNS = ('.env*', '*.pem', '*.key', '*.p12', '*.pfx', '*.jks', '*.keystore',
                    'id_rsa', 'id_ecdsa', 'id_ed25519', '.npmrc', '.pypirc', '.netrc',
                    'credentials.json', 'credentials-*.json', 'client_secret*.json', 'service-account*.json')
-OUTPUT_NAMES = {'LICENSE.txt', 'PROJECT-RIGHTS.md', 'THIRD-PARTY.md', 'AI-USAGE.md'}
+OUTPUT_NAMES = {'LICENSE.txt', 'LICENSE.md', 'PROJECT-RIGHTS.md', 'THIRD-PARTY.md', 'AI-USAGE.md'}
 MAX_FILE = 64 * 1024 * 1024
 MAX_TEXT = 2 * 1024 * 1024
 MAX_FILES = 20000
@@ -129,7 +130,7 @@ def output_path(rel):
         if not rel.startswith(OUTPUT_BASE):
             return False
         name = rel.removeprefix(OUTPUT_BASE)
-    return name in OUTPUT_NAMES or bool(re.fullmatch(r'LICENSE\.[A-Za-z0-9][A-Za-z0-9._-]*\.txt', name))
+    return name in OUTPUT_NAMES or valid_alternate_name(name)
 
 
 def catalog():
@@ -207,14 +208,17 @@ def restore(root):
         seen.add(rel)
         try:
             before = None if item['before'] is None else base64.b64decode(item['before'], validate=True)
-            after = base64.b64decode(item['after'], validate=True)
+            after = None if item['after'] is None else base64.b64decode(item['after'], validate=True)
         except (ValueError, TypeError):
             raise WorkflowError('INVALID_JOURNAL') from None
         modes = 'before_mode' in item
         before_mode, after_mode = item.get('before_mode'), item.get('after_mode')
+        if after is None and (before is None or not modes or not PurePosixPath(rel).name.startswith('LICENSE')):
+            raise WorkflowError('INVALID_JOURNAL')
         if modes:
             valid_before = before_mode is None if before is None else valid_mode(before_mode)
-            if not valid_before or not valid_mode(after_mode):
+            valid_after = after_mode is None if after is None else valid_mode(after_mode)
+            if not valid_before or not valid_after:
                 raise WorkflowError('INVALID_JOURNAL')
         entries.append((rel, before, after, before_mode, after_mode, modes))
 
@@ -261,9 +265,9 @@ def transaction(root, updates, expected=None):
             continue
         entries.append({'path': rel,
                         'before': None if before is None else base64.b64encode(before).decode(),
-                        'after': base64.b64encode(content).decode(),
+                        'after': None if content is None else base64.b64encode(content).decode(),
                         'before_mode': before_mode,
-                        'after_mode': 0o600 if rel.startswith('.yunxia/') else 0o644})
+                        'after_mode': None if content is None else (0o600 if rel.startswith('.yunxia/') else 0o644)})
     if not entries:
         return []
     atomic(local(root, JOURNAL), encoded({'entries': entries}), private=True)
@@ -272,8 +276,11 @@ def transaction(root, updates, expected=None):
             before = None if item['before'] is None else base64.b64decode(item['before'])
             if current_image(root, item['path']) != (before, item['before_mode']):
                 raise WorkflowError('CONCURRENT_EDIT', [item['path']])
-            atomic(local(root, item['path']), base64.b64decode(item['after']),
-                   private=item['path'].startswith('.yunxia/'))
+            path = local(root, item['path'])
+            if item['after'] is None:
+                path.unlink()
+            else:
+                atomic(path, base64.b64decode(item['after']), private=item['path'].startswith('.yunxia/'))
     except Exception:
         restore(root)
         raise
@@ -935,6 +942,11 @@ def generate(root, mode='draft', write=False):
         raise WorkflowError('HISTORY_INTEGRITY_ERROR', [p for item in past_issues for p in item['paths']])
     outputs = render(root, state, mode)
     previous = state['generations'].get(mode, {}).get('files', {})
+    body = next(PurePosixPath(rel) for rel in outputs if PurePosixPath(rel).name.startswith('LICENSE'))
+    retired = {rel for rel in previous if PurePosixPath(rel).name.startswith('LICENSE')
+               and PurePosixPath(rel).suffix != body.suffix}
+    # A formerly recorded source or notice can still belong to the project.
+    remove = retired - state['snapshot']['files'].keys() - state['answers'].keys()
     plan, conflicts = [], []
     before_images = {STATE: before_state}
     previous_bytes = {}
@@ -949,10 +961,14 @@ def generate(root, mode='draft', write=False):
         before = before_images[rel] if rel in before_images else current_bytes(root, rel)
         before_images[rel] = before
         expected = previous.get(rel)
-        if before is not None and before != content and (expected is None or digest(before) != expected):
+        unowned_license = (rel == str(body) and before is not None and expected is None
+                           and state['managed_outputs'].get(rel) != digest(before))
+        if unowned_license or (before is not None and before != content and (expected is None or digest(before) != expected)):
             conflicts.append(rel)
         plan.append({'path': rel, 'action': 'unchanged' if before == content else 'create' if before is None else 'update',
                      'before_sha256': None if before is None else digest(before), 'after_sha256': digest(content)})
+    for rel in sorted(remove):
+        plan.append({'path': rel, 'action': 'remove', 'before_sha256': previous[rel], 'after_sha256': None})
     conflicts = sorted(set(conflicts))
     if write and conflicts:
         raise WorkflowError('MANUAL_EDIT_CONFLICT', conflicts)
@@ -970,8 +986,13 @@ def generate(root, mode='draft', write=False):
                                      'generation': previous_generation,
                                      'content_base64': {p: base64.b64encode(content).decode() for p, content in previous_bytes.items()}})
         state['generations'][mode] = generation
+        for rel in retired:
+            state['managed_outputs'].pop(rel, None)
         state['managed_outputs'].update(generation['files'])
-        transaction(root, dict(outputs, **{STATE: encoded(state)}), expected=before_images)
+        updates = dict(outputs)
+        updates.update(dict.fromkeys(remove))
+        updates[STATE] = encoded(state)
+        transaction(root, updates, expected=before_images)
     return {'mode': mode, 'written': write, 'changes': plan, 'conflicts': conflicts,
             'agreement': state['selected_agreement'],
             'structure_valid': not conflicts, 'authority_status': 'user_attested' if mode == 'adopt' else 'pending',

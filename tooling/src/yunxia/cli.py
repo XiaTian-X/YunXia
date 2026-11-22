@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 from . import VERSION, calendar_policy
+from .adapters import matches_license_format, valid_alternate_name
 from .catalog import Catalog, reference
 from .common import CatalogError, read_json, safe_path
 from . import lifecycle as life
@@ -94,12 +95,12 @@ def main(argv=None):
             p=argparse.ArgumentParser(prog='yunxia adapter');p.add_argument('--agreement',required=True);p.add_argument('--version',required=True);p.add_argument('--output-name',required=True)
             a=p.parse_args(tail)
             target=safe_path(root,'tooling/src/yunxia/adapters/support.json')
-            import re
-            if not re.fullmatch(r'LICENSE\.[A-Za-z0-9][A-Za-z0-9._-]*\.txt',a.output_name):raise CatalogError('OUTPUT_NAME_INVALID')
+            if not valid_alternate_name(a.output_name):raise CatalogError('OUTPUT_NAME_INVALID')
             with life.locked(root):
                 from .sources import load_catalog
                 entry=load_catalog(root).select(a.agreement,a.version)
                 if entry['kind']!='license':raise CatalogError('UNSUPPORTED_AGREEMENT_WORKFLOW')
+                if not matches_license_format(a.output_name, entry['files']):raise CatalogError('OUTPUT_NAME_INVALID')
                 data=read_json(target) if target.exists() else {'format_version':1,'supported':[]}
                 ref=reference(entry)
                 row={'agreement':ref,'adapter':'scope-license-v1','output_name':a.output_name}

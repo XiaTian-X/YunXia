@@ -142,11 +142,11 @@ class CalendarCatalog(unittest.TestCase):
         notes = json.loads(Path(with_notes['registry']).read_bytes())
         validator.validate(draft)
         validator.validate(notes)
-        missing_source_guide = dict(draft['source'], files={'LICENSE.txt': draft['source']['files']['LICENSE.txt']})
+        missing_source_guide = dict(draft['source'], files={'LICENSE.md': draft['source']['files']['LICENSE.md']})
         invalid = [
             dict(draft, source=dict(draft['source'], tag=None)),
             dict(draft, source=missing_source_guide),
-            dict(draft, files={'LICENSE.txt': draft['sha256']}),
+            dict(draft, files={'LICENSE.md': draft['sha256']}),
             dict(draft, files={**draft['files'], 'review.json': '0' * 64}),
             dict(draft, notes='Unlisted notes'),
             {k: v for k, v in notes.items() if k != 'notes'},
@@ -166,41 +166,52 @@ class CalendarCatalog(unittest.TestCase):
         record = json.loads(path.read_bytes())
         validator.validate(record)
         entry = Catalog(self.root).select(aid, record['version'])
-        self.assertEqual(entry['_payload']['LICENSE.txt'], entry['_text'])
+        self.assertEqual(entry['_payload']['LICENSE.md'], entry['_text'])
         bundled = Catalog(self.export(Catalog(self.root)))
         self.assertEqual(bundled.resolve(reference(entry))['_payload'], entry['_payload'])
         for keys in (('files',), ('source', 'files'), ('source', 'snapshot', 'files'),
                      ('review', 'source_snapshot', 'files')):
-            for keep_original in (False, True):
-                with self.subTest(file_map=keys, both_names=keep_original):
+            for other, keep_original in (
+                ('text.txt', False), ('text.txt', True),
+                ('LICENSE.txt', False), ('LICENSE.txt', True),
+            ):
+                with self.subTest(file_map=keys, other=other, both_names=keep_original):
                     changed = copy.deepcopy(record)
                     names = changed
                     for key in keys:
                         names = names[key]
-                    names['text.txt'] = names['LICENSE.txt']
+                    names[other] = names['LICENSE.md']
                     if not keep_original:
-                        del names['LICENSE.txt']
+                        del names['LICENSE.md']
                     self.assertFalse(validator.is_valid(changed))
                     path.write_bytes(json_bytes(changed))
                     with self.assertRaises(CatalogError):
                         Catalog(self.root)
 
-    def test_old_fixed_candidate_ignores_unreviewed_license_sidecar(self):
+    def test_fixed_text_candidate_ignores_unreviewed_markdown_and_license_sidecars(self):
+        self.check_fixed_candidate_sidecars('text.txt', ('LICENSE.txt', 'LICENSE.md'))
+
+    def test_fixed_license_txt_candidate_ignores_unreviewed_markdown_sidecar(self):
+        self.check_fixed_candidate_sidecars('LICENSE.txt', ('LICENSE.md',))
+
+    def check_fixed_candidate_sidecars(self, body_name, sidecar_names):
         from jsonschema import Draft202012Validator
         schema = Path(__file__).resolve().parents[1] / 'schemas/registry-entry.schema.json'
         validator = Draft202012Validator(json.loads(schema.read_bytes()))
         aid = 'yunxia-license'
         work = self.root / 'agreements' / aid
-        canonical = work / 'LICENSE.txt'
-        legacy = work / 'text.txt'
+        canonical = work / 'LICENSE.md'
+        legacy = work / body_name
         canonical.rename(legacy)
         approve(self.root, aid)
         sidecar = b'An unrelated historical file, never approved or delivered'
-        canonical.write_bytes(sidecar)
-        git_commit(self.root, 'Older tool ignored adjacent LICENSE.txt')
-        canonical.unlink()
-        # New freezes must reject the ambiguous Git tree even if one of the
-        # two files has been removed from the working copy without a commit.
+        for name in sidecar_names:
+            (work / name).write_bytes(sidecar)
+        git_commit(self.root, 'Historical input included unreviewed sidecars')
+        for name in sidecar_names:
+            (work / name).unlink()
+        # New freezes must reject the ambiguous Git tree even if the
+        # extra files have been removed from the working copy without a commit.
         with self.assertRaisesRegex(CatalogError, 'REVIEW_SOURCE_CHANGED'):
             lifecycle.freeze(self.root, aid, None, 'Legacy-layout notes')
         self.assertFalse(gitstore.run(self.root, ['tag', '--list']).stdout.strip())
@@ -214,8 +225,8 @@ class CalendarCatalog(unittest.TestCase):
         legacy.rename(canonical)
         catalog = Catalog(self.root)
         old_entry = catalog.select(aid, old_record['version'])
-        self.assertEqual(old_entry['_payload']['text.txt'], old_entry['_text'])
-        self.assertNotIn('LICENSE.txt', old_entry['_payload'])
+        self.assertEqual(old_entry['_payload'][body_name], old_entry['_text'])
+        self.assertTrue(set(sidecar_names).isdisjoint(old_entry['_payload']))
         bundle = self.export(catalog)
         self.assertFalse((bundle/'objects'/sha256(sidecar)).exists())
         self.assertEqual(Catalog(bundle).resolve(reference(old_entry))['_payload'], old_entry['_payload'])
@@ -244,7 +255,7 @@ class CalendarCatalog(unittest.TestCase):
         entry, = [e for e in catalog.entries if e['status'] == 'fixed-draft']
         self.assertIsNone(entry['publication'])
         self.assertNotIn('review', entry)
-        self.assertEqual(set(entry['_payload']), {'LICENSE.txt','adoption.md','release.json'})
+        self.assertEqual(set(entry['_payload']), {'LICENSE.md','adoption.md','release.json'})
         self.assertEqual(entry['source']['target_version'], '2025.2.3')
         bundle = self.export(catalog)
         self.assertEqual(Catalog(bundle).resolve(reference(entry))['_payload'], entry['_payload'])

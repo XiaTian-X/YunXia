@@ -5,16 +5,19 @@ import re
 from datetime import date
 from ..common import CatalogError, safe_path, sha256, segment, canonical_sha256, valid_relative_path, parse_json, json_bytes
 from .. import calendar_policy, calendar_versions, gitstore
+from ..adapters import matches_license_format, valid_alternate_name
 
 REFERENCE_KEYS = {'agreement_id', 'version', 'sha256'}
 MIGRATION_PATH = 'provenance/repository-migration.json'
-BODY_FILENAME = 'LICENSE.txt'
+BODY_FILENAME = 'LICENSE.md'
+TEXT_LICENSE_FILENAME = 'LICENSE.txt'
 LEGACY_BODY_FILENAME = 'text.txt'
+BODY_FILENAMES = (BODY_FILENAME, TEXT_LICENSE_FILENAME, LEGACY_BODY_FILENAME)
 
 
 def body_filename(names, *, code='RELEASE_FORMAT', paths=None):
     """Select the one logical body name carried by this exact set of files."""
-    matches = {BODY_FILENAME, LEGACY_BODY_FILENAME}.intersection(names)
+    matches = set(BODY_FILENAMES).intersection(names)
     if len(matches) != 1:
         raise CatalogError(code, paths)
     return matches.pop()
@@ -149,10 +152,12 @@ def validate_committed_review_files(root, commit, agreement_id, files, *,
     prefix = f'agreements/{agreement_id}/'
     tree = gitstore.list_tree(root, commit, prefix.rstrip('/'))
     top_names = {path[len(prefix):].split('/', 1)[0] for path in tree}
-    if allow_legacy_sidecar and LEGACY_BODY_FILENAME in files:
-        # Existing records identify their exact body. Older tools ignored an
-        # adjacent LICENSE.txt when reviewing text.txt; it was never a payload.
+    if allow_legacy_sidecar and BODY_FILENAME not in files:
+        # Newer filenames could exist as unrelated files before they became
+        # supported. Only the body named by the original record was delivered.
         top_names.discard(BODY_FILENAME)
+        if LEGACY_BODY_FILENAME in files:
+            top_names.discard(TEXT_LICENSE_FILENAME)
     body_name = body_filename(top_names, code=code, paths=paths)
     names = {body_name, 'README.md', 'design.md', 'review.md', 'adoption.md'}
     if prefix+'cases.json' in tree:
@@ -230,7 +235,7 @@ def validate_supports(data):
             raise CatalogError('ADAPTER_REGISTRY_FORMAT')
         ref = validate_reference(row['agreement'])
         key = tuple(sorted(ref.items()))
-        if key in seen or row['adapter'] != 'scope-license-v1' or not isinstance(row['output_name'], str) or not re.fullmatch(r'LICENSE\.[A-Za-z0-9][A-Za-z0-9._-]*\.txt', row['output_name']):
+        if key in seen or row['adapter'] != 'scope-license-v1' or not valid_alternate_name(row['output_name']):
             raise CatalogError('ADAPTER_REGISTRY_FORMAT')
         seen.add(key)
     return data['supported']
@@ -435,6 +440,8 @@ class Catalog:
         for entry in self.entries:
             match=next((row for row in supported if row['agreement']==reference(entry)),None)
             if match and entry['kind']!='license':raise CatalogError('CATALOG_WORKFLOW_UNSUPPORTED')
+            if match and not matches_license_format(match['output_name'], entry['files']):
+                raise CatalogError('OUTPUT_NAME_INVALID', [match['output_name']])
             capabilities=['inspect']
             if match and entry['status']!='prepared':
                 capabilities+=['verify'] if entry.get('withdrawal') else ['draft','adopt','verify']

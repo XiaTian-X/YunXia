@@ -51,8 +51,8 @@ class Lifecycle(unittest.TestCase):
 
     def test_renaming_working_body_preserves_old_delivery_and_next_revision(self):
         work = self.root / 'agreements/fixture'
-        canonical = work / 'LICENSE.txt'
-        legacy = work / 'text.txt'
+        canonical = work / 'LICENSE.md'
+        legacy = work / 'LICENSE.txt'
         terms = canonical.read_bytes()
         canonical.rename(legacy)
         self.freeze()
@@ -63,10 +63,10 @@ class Lifecycle(unittest.TestCase):
         legacy.rename(canonical)
         self.assertFalse(life.inspect(self.root, 'fixture')['review_current_and_approved'])
         first = life.publish(self.root, 'fixture', '1.0.0-rc.1', '1.0.0', destination, decision)
-        self.assertEqual((destination / 'text.txt').read_bytes(), terms)
-        self.assertFalse((destination / 'LICENSE.txt').exists())
+        self.assertEqual((destination / 'LICENSE.txt').read_bytes(), terms)
+        self.assertFalse((destination / 'LICENSE.md').exists())
         latest = work / 'latest'
-        self.assertEqual((latest / 'text.txt').read_bytes(), terms)
+        self.assertEqual((latest / 'LICENSE.txt').read_bytes(), terms)
 
         life.revise(self.root, 'fixture', '1.0.0', '2.0.0')
         self.approve()
@@ -77,13 +77,13 @@ class Lifecycle(unittest.TestCase):
         decision['candidate_sha256'] = candidate['_package_sha256']
         life.publish(self.root, 'fixture', '2.0.0-rc.1', '2.0.0', second, decision)
         for directory in (second, latest):
-            self.assertEqual((directory / 'LICENSE.txt').read_bytes(), terms)
-            self.assertFalse((directory / 'text.txt').exists())
+            self.assertEqual((directory / 'LICENSE.md').read_bytes(), terms)
+            self.assertFalse((directory / 'LICENSE.txt').exists())
         life.verify_publication(self.root, 'fixture', '1.0.0')
         withdrawal = {'date':'2026-11-22', 'confirmed_by':'Fixture', 'reason':'Fixture only'}
         life.withdraw(self.root, 'fixture', '2.0.0', withdrawal)
-        self.assertEqual((latest / 'text.txt').read_bytes(), terms)
-        self.assertFalse((latest / 'LICENSE.txt').exists())
+        self.assertEqual((latest / 'LICENSE.txt').read_bytes(), terms)
+        self.assertFalse((latest / 'LICENSE.md').exists())
 
     def test_new_non_license_agreement_uses_neutral_body_filename(self):
         life.create(self.root, 'example-nda', 'NDA', 'Non-license fixture', b'Agreement\n', '1', kind='nda')
@@ -96,7 +96,7 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(first['latest'], first['released'])
         latest = self.root / 'agreements/fixture/latest'
         life.revise(self.root, 'fixture', '1.0.0', '2.0.0')
-        (self.root / 'agreements/fixture/LICENSE.txt').write_bytes(b'Second fixture version\n')
+        (self.root / 'agreements/fixture/LICENSE.md').write_bytes(b'Second fixture version\n')
         self.approve()
         life.freeze(self.root, 'fixture', '2.0.0-rc.1', 'Second fixture version')
         candidate = Catalog(self.root).select('fixture', '2.0.0-rc.1')
@@ -177,7 +177,7 @@ class Lifecycle(unittest.TestCase):
 
     def test_freeze_requires_review_and_stale_text_cannot_reuse_it(self):
         self.error('REVIEW_REQUIRED_OR_STALE',life.freeze,self.root,'fixture','1-rc','notes')
-        self.approve();(self.root/'agreements/fixture/LICENSE.txt').write_bytes(b'Changed terms')
+        self.approve();(self.root/'agreements/fixture/LICENSE.md').write_bytes(b'Changed terms')
         self.error('REVIEW_REQUIRED_OR_STALE',life.freeze,self.root,'fixture','1-rc','notes')
 
     def test_changed_adoption_guide_invalidates_source_review(self):
@@ -365,7 +365,7 @@ with lifecycle.locked(root):
         target=Path(self.temp.name)/'delivery'
         with patch.object(life,'write',side_effect=fail_record):
             self.error('PUBLICATION_RECOVERY_REQUIRED',life.publish,self.root,'fixture','1.0.0-rc.1','1.0.0',target,self.decision())
-        self.assertTrue((target/'LICENSE.txt').is_file());self.assertEqual(Catalog(self.root).select('fixture','1.0.0')['status'],'prepared')
+        self.assertTrue((target/'LICENSE.md').is_file());self.assertEqual(Catalog(self.root).select('fixture','1.0.0')['status'],'prepared')
         life.publish(self.root,'fixture','1.0.0-rc.1','1.0.0',target,self.decision())
         self.assertEqual(Catalog(self.root).select('fixture','1.0.0')['status'],'released')
 
@@ -382,7 +382,7 @@ with lifecycle.locked(root):
         self.publish();before=Catalog(self.root).select('fixture','1.0.0')['_text']
         life.revise(self.root,'fixture','1.0.0','2.0.0')
         self.assertIsNone(life.metadata(self.root,'fixture')['review'])
-        (self.root/'agreements/fixture/LICENSE.txt').write_bytes(b'New draft')
+        (self.root/'agreements/fixture/LICENSE.md').write_bytes(b'New draft')
         self.error('WORKING_TEXT_DIFFERS_FROM_BASE',life.revise,self.root,'fixture','1.0.0','3.0.0')
         self.assertEqual(Catalog(self.root).select('fixture','1.0.0')['_text'],before)
 
@@ -422,7 +422,7 @@ with lifecycle.locked(root):
         source={'id':'Lifecycle-Fixture','repository':remote,'commit':subprocess.check_output(['git','-C',str(child),'rev-parse','HEAD'],text=True).strip(),'agreements':['fixture']}
         lock=json.loads((tool/'sources.lock.json').read_text());lock['sources'].append(source)
         (tool/'sources.lock.json').write_bytes(json_bytes(lock))
-        p=subprocess.run([sys.executable,'-B',str(ROOT/'tooling/yunxia.py'),'adapter','--repository',str(tool),'--agreement','fixture','--version','1.0.0-rc.1','--output-name','LICENSE.fixture-1.txt'],capture_output=True,text=True)
+        p=subprocess.run([sys.executable,'-B',str(ROOT/'tooling/yunxia.py'),'adapter','--repository',str(tool),'--agreement','fixture','--version','1.0.0-rc.1','--output-name','LICENSE.fixture-1.md'],capture_output=True,text=True)
         self.assertEqual(p.returncode,0,p.stdout+p.stderr)
         entry=load_catalog(tool).select('fixture','1.0.0-rc.1')
         self.assertIn('adopt',entry['capabilities'])
@@ -536,7 +536,7 @@ with lifecycle.locked(Path(sys.argv[1])):
     def test_incoherent_review_cannot_be_declared_a_valid_candidate(self):
         self.freeze()
         p=self.root/'registry/fixture/1.0.0-rc.1.json'
-        data=json.loads(p.read_text());data['source']['snapshot']['files']['LICENSE.txt']='0'*64
+        data=json.loads(p.read_text());data['source']['snapshot']['files']['LICENSE.md']='0'*64
         p.write_bytes(life.encoded(data))
         self.error('RELEASE_REVIEW_INVALID',Catalog,self.root)
 
@@ -624,7 +624,7 @@ with lifecycle.locked(Path(sys.argv[1])):
 
     def test_registered_git_source_cannot_fall_back_to_working_text(self):
         self.freeze();path=self.root/'registry/fixture/1.0.0-rc.1.json'
-        data=json.loads(path.read_bytes());data['source']['files']['LICENSE.txt']='missing.txt'
+        data=json.loads(path.read_bytes());data['source']['files']['LICENSE.md']='missing.txt'
         path.write_bytes(life.encoded(data))
         with self.assertRaises(CatalogError):Catalog(self.root)
 
@@ -647,7 +647,7 @@ with lifecycle.locked(Path(sys.argv[1])):
         self.freeze();target=Path(self.temp.name)/'delivery';real=life.put_new_tree
         def changed(path,files):
             real(path,files)
-            if path==target.resolve():(path/'LICENSE.txt').write_bytes(b'Changed after delivery write')
+            if path==target.resolve():(path/'LICENSE.md').write_bytes(b'Changed after delivery write')
         with patch.object(life,'put_new_tree',side_effect=changed):
             self.error('PUBLICATION_DELIVERY_CHANGED',life.publish,self.root,'fixture','1.0.0-rc.1','1.0.0',target,self.decision())
         self.assertEqual(Catalog(self.root).select('fixture','1.0.0')['status'],'prepared')

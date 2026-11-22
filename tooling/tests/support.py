@@ -131,9 +131,9 @@ def publish(root, agreement_id, candidate='1.0.0-rc.1', version='1.0.0'):
     return reference(Catalog(root).select(agreement_id, version))
 
 
-def add_protocol(root, kind='license', supported=True, released=False):
+def add_protocol(root, kind='license', supported=True, released=False, *, body=b'Fictional test protocol only.\n'):
     life.create(root, 'fixture', 'Fixture protocol', 'Fictional test protocol only',
-                b'Fictional test protocol only.\n', '1.0.0', kind)
+                body, '1.0.0', kind)
     approve(root, 'fixture')
     result = life.freeze(root, 'fixture', '1.0.0-rc.1', '# Test notes\n')
     ref = publish(root, 'fixture') if released else result['frozen']
@@ -141,6 +141,6 @@ def add_protocol(root, kind='license', supported=True, released=False):
         registry = root/'adapters.json'
         data = json.loads(registry.read_text())
         data['supported'].append({'agreement': ref, 'adapter': 'scope-license-v1',
-                                  'output_name': 'LICENSE.fixture-1.txt'})
+                                  'output_name': 'LICENSE.fixture-1.md'})
         registry.write_bytes(json_bytes(data))
     return ref

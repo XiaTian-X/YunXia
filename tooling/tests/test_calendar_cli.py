@@ -62,8 +62,8 @@ class CalendarCLI(unittest.TestCase):
         def action(name, *args, **kwargs):
             return self.invoke("agreement", name, "--id", aid, *args, **kwargs)
 
-        body = self.sandbox / "source.txt"
-        body.write_text("Fictional calendar fixture.\n")
+        body = self.sandbox / "source.md"
+        body.write_text("# Fictional calendar fixture\n\n## Terms\n\nExact text.\n")
         notes = self.sandbox / "notes.md"
         notes.write_text("Fictional release notes.\n")
         decision = self.sandbox / "decision.json"
@@ -92,7 +92,8 @@ class CalendarCLI(unittest.TestCase):
         self.assertEqual(result["released"]["version"], "2026.11.23")
         self.assertEqual(result["released"]["sha256"], fixed["sha256"])
         for folder in (self.sandbox / "delivery", self.root / "agreements" / aid / "latest"):
-            self.assertEqual((folder / "LICENSE.txt").read_bytes(), body.read_bytes())
+            self.assertEqual((folder / "LICENSE.md").read_bytes(), body.read_bytes())
+            self.assertFalse((folder / "LICENSE.txt").exists())
             self.assertFalse((folder / "text.txt").exists())
         self.assertTrue(self.invoke("check")["valid"])
         self.assertEqual(subprocess.check_output(["git", "tag", "--list", aid + "/v*"], cwd=self.root,

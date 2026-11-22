@@ -104,7 +104,7 @@ class ProtocolRepositoryCatalog(unittest.TestCase):
     def test_adapter_capabilities_are_explicit_and_export_offline(self):
         catalog=Catalog(self.root)
         self.assertEqual(catalog.resolve(self.ref)['capabilities'],['inspect'])
-        support={'format_version':1,'supported':[{'agreement':self.ref,'adapter':'scope-license-v1','output_name':'LICENSE.fixture.txt'}]}
+        support={'format_version':1,'supported':[{'agreement':self.ref,'adapter':'scope-license-v1','output_name':'LICENSE.fixture.md'}]}
         catalog.apply_supports(support)
         self.assertIn('adopt',catalog.resolve(self.ref)['capabilities'])
         target=Path(self.temp.name)/'bundle'
@@ -221,7 +221,7 @@ class ProtocolRepositoryCatalog(unittest.TestCase):
         self.assertEqual(json.loads(before)['status'],'released')
 
     def test_rename_changes_current_metadata_only_and_clears_review(self):
-        text=(self.root/'agreements/fixture/LICENSE.txt').read_bytes()
+        text=(self.root/'agreements/fixture/LICENSE.md').read_bytes()
         fixed=(self.root/'registry/fixture/1.0.0-rc.1.json').read_bytes()
         result=life.rename(self.root,'fixture','Renamed fixture','Clarify the public name')
         self.assertTrue(result['changed'])
@@ -229,7 +229,7 @@ class ProtocolRepositoryCatalog(unittest.TestCase):
         self.assertEqual(current['agreement_id'],'fixture')
         self.assertEqual(current['stage'],'draft');self.assertIsNone(current['review'])
         self.assertEqual(current['name_history'][0]['from'],'Fixture terms')
-        self.assertEqual((self.root/'agreements/fixture/LICENSE.txt').read_bytes(),text)
+        self.assertEqual((self.root/'agreements/fixture/LICENSE.md').read_bytes(),text)
         self.assertEqual((self.root/'registry/fixture/1.0.0-rc.1.json').read_bytes(),fixed)
         before=(self.root/'agreements/fixture/agreement.json').read_bytes()
         self.assertFalse(life.rename(self.root,'fixture','Renamed fixture','Same name')['changed'])

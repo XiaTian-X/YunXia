@@ -5,7 +5,7 @@ from pathlib import Path
 import os
 import shutil
 import tempfile
-from ..catalog import (BODY_FILENAME, LEGACY_BODY_FILENAME, Catalog, body_filename, reference,
+from ..catalog import (BODY_FILENAME, BODY_FILENAMES, LEGACY_BODY_FILENAME, Catalog, body_filename, reference,
                        validate_reference, validate_review_record, validate_review_dependencies,
                        validate_committed_review_files, validate_text, require_repository)
 from .. import calendar_policy, calendar_versions, gitstore
@@ -108,10 +108,9 @@ def metadata(root, aid):
 
 
 def _working_body(directory):
-    body_names = (BODY_FILENAME, LEGACY_BODY_FILENAME)
-    names = [path.name for path in directory.iterdir() if path.name in body_names]
+    names = [path.name for path in directory.iterdir() if path.name in BODY_FILENAMES]
     if not names:
-        raise CatalogError('WORKING_DOCUMENT_MISSING', [str(directory / name) for name in body_names])
+        raise CatalogError('WORKING_DOCUMENT_MISSING', [str(directory / name) for name in BODY_FILENAMES])
     name = body_filename(names, code='WORKING_BODY_AMBIGUOUS', paths=[str(directory)])
     path = safe_path(directory, name)
     if not path.is_file():

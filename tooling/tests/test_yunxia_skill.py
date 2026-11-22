@@ -795,7 +795,7 @@ class YunXiaWorkflow(unittest.TestCase):
             payload['adoption'] = {'authorized': True, 'accept_draft': True, 'date': '2026-10-24', 'snapshot_id': snap['snapshot_id']}
             self.answer(payload); self.generate('adopt')
             self.assertTrue(yx.verify(self.root)['structure_valid'])
-            self.assertEqual((self.root / 'LICENSE.txt').read_bytes(), b'Fictional test protocol only.\n')
+            self.assertEqual((self.root / 'LICENSE.md').read_bytes(), b'Fictional test protocol only.\n')
             self.assertIn('Fixture protocol', (self.root / 'PROJECT-RIGHTS.md').read_text())
 
     def test_unsupported_type_is_inspectable_but_not_generated_as_license(self):
@@ -805,6 +805,65 @@ class YunXiaWorkflow(unittest.TestCase):
             self.scan(); self.select(ref)
             self.assertEqual(yx.selected(yx.load_state(self.root))['kind'], 'nda')
             self.assert_error('UNSUPPORTED_AGREEMENT_WORKFLOW', self.generate)
+
+    def test_markdown_generation_preserves_third_party_license_outside_scope(self):
+        body = b'# Fixture license\n\n## Terms\n\n**Scope**: see [Terms](#terms).\n'
+        ref = add_protocol(self.catalog_root, body=body)
+        self.write('LICENSE.md', 'Upstream project terms.\n')
+        yx.set_scope(self.root, ['src'])
+        self.scan()
+        self.select(ref)
+        # Even byte-identical manual license files must not become tool-owned.
+        alternate = self.root / 'LICENSE.fixture-1.md'
+        alternate.write_bytes(body)
+        self.assert_error('MANUAL_EDIT_CONFLICT', self.adopt)
+        self.assertEqual(alternate.read_bytes(), body)
+        self.assertNotIn('LICENSE.fixture-1.md', yx.load_state(self.root)['managed_outputs'])
+        alternate.unlink()
+        self.adopt()
+        self.assertEqual((self.root / 'LICENSE.md').read_text(), 'Upstream project terms.\n')
+        self.assertEqual(alternate.read_bytes(), body)
+        self.assertIn('LICENSE.fixture-1.md', (self.root / 'PROJECT-RIGHTS.md').read_text())
+        self.assertTrue(yx.verify(self.root)['structure_valid'])
+
+    def test_switching_from_text_to_markdown_retires_only_unchanged_generated_license(self):
+        self.adopt()
+        old = self.root / 'LICENSE.txt'
+        original = old.read_bytes()
+        new = self.root / 'LICENSE.md'
+        ref = add_protocol(self.catalog_root)
+        self.select(ref)
+        payload = self.facts()
+        payload['adoption'] = {'authorized': True, 'accept_draft': True, 'date': '2026-11-22',
+                               'snapshot_id': self.scan()['snapshot_id']}
+        self.answer(payload)
+        old.write_bytes(b'Edited by the user\n')
+        self.assert_error('MANUAL_EDIT_CONFLICT', self.generate, 'adopt')
+        self.assertEqual(old.read_bytes(), b'Edited by the user\n')
+        self.assertFalse(new.exists())
+        old.write_bytes(original)
+        before_state = (self.root / yx.STATE).read_bytes()
+        write = yx.atomic
+        def interrupt(path, content, **options):
+            if path == self.root / yx.STATE:
+                raise KeyboardInterrupt()
+            write(path, content, **options)
+        with patch.object(yx, 'atomic', side_effect=interrupt), self.assertRaises(KeyboardInterrupt):
+            self.generate('adopt')
+        self.assertFalse(old.exists())
+        self.assertTrue(new.exists())
+        self.assertTrue(yx.restore(self.root))
+        self.assertEqual(old.read_bytes(), original)
+        self.assertFalse(new.exists())
+        self.assertEqual((self.root / yx.STATE).read_bytes(), before_state)
+        self.generate('adopt')
+        state = yx.load_state(self.root)
+        self.assertFalse(old.exists())
+        self.assertNotIn('LICENSE.txt', state['managed_outputs'])
+        archived = next(h for h in state['history'] if h['event'] == 'superseded_generation')
+        self.assertEqual(base64.b64decode(archived['content_base64']['LICENSE.txt']), original)
+        self.assertEqual(new.read_bytes(), yx.catalog().resolve(ref)['_text'])
+        self.assertTrue(yx.verify(self.root)['structure_valid'])
 
     def test_catalog_identity_and_symlinks_are_rejected(self):
         fake = self.catalog_copy()
@@ -1075,13 +1134,13 @@ class YunXiaWorkflow(unittest.TestCase):
         path = fake/'adapters.json'
         support = json.loads(path.read_text())
         support['supported'].append({'agreement': ref, 'adapter': 'scope-license-v1',
-                                     'output_name': 'LICENSE.fixture-1.txt'})
+                                     'output_name': 'LICENSE.fixture-1.md'})
         path.write_bytes(yx.encoded(support))
         with patch.dict(os.environ, YUNXIA_CATALOG_ROOT=str(fake), YUNXIA_ADAPTERS_PATH=str(fake/"adapters.json")):
             self.scan(); self.select(ref)
             self.assertEqual(yx.selected(yx.load_state(self.root))['capabilities'], ['inspect'])
             self.assert_error('UNSUPPORTED_AGREEMENT_WORKFLOW', self.generate)
-            self.assertFalse((self.root/'LICENSE.txt').exists())
+            self.assertFalse((self.root/'LICENSE.md').exists())
 
     def test_draft_acceptance_is_rechecked_in_saved_adoption(self):
         self.adopt()

@@ -1,5 +1,9 @@
 """Tested scope-license-v1 renderer. Runtime code, never catalog-provided code."""
-from pathlib import Path
+
+
+def primary_license_name(files):
+    return 'LICENSE.md' if 'LICENSE.md' in files else 'LICENSE.txt'
+
 
 def render(engine, root, state, mode):
     selected, blockers, adoption_valid = engine.selected, engine.blockers, engine.adoption_valid
@@ -16,9 +20,14 @@ def render(engine, root, state, mode):
     prefix = DRAFT_BASE if mode == 'draft' else OUTPUT_BASE
     previous = state['generations'].get(mode, {}).get('files', {})
     # Preserve an existing project's primary LICENSE and use a separate fixed text.
-    license_name = 'LICENSE.txt'
-    other_licenses = [p for p in state['snapshot']['files'] if '/' not in p and is_license(Path(p))]
-    if other_licenses or agreement['output_name'] in previous:
+    license_name = primary_license_name(agreement['files'])
+    directory = engine.local(root, OUTPUT_BASE.rstrip('/')) if OUTPUT_BASE else root
+    other_licenses = directory.is_dir() and any(
+        is_license(path) and (path.is_symlink() or path.is_file())
+        and path.relative_to(root).as_posix() not in state['managed_outputs']
+        for path in directory.iterdir()
+    )
+    if other_licenses or prefix + agreement['output_name'] in previous:
         license_name = agreement['output_name']
     identity = state['profile'].get('identity', {})
     delivery = state['profile'].get('delivery', {})

@@ -73,9 +73,11 @@ python3 -B tooling/yunxia.py source pin --id YunXia-Agreements --commit FULL_COM
 适配规则及支持登记保留在 `tooling/src/yunxia/adapters/`。新增支持先确认既有工作流适合协议的实际要求，再登记确切引用并补充真实输入/输出测试：
 
 ```bash
-python3 -B tooling/yunxia.py adapter --agreement AGREEMENT --version VERSION --output-name LICENSE.example-1.txt
+python3 -B tooling/yunxia.py adapter --agreement AGREEMENT --version VERSION --output-name LICENSE.example-1.md
 make build
 ```
+
+上例对应固定正文为 Markdown 的版本。为纯文本版本登记适配时使用 `.txt`。项目已有主许可证时，适配器使用登记的备用文件名保留所选版本的正文及格式。
 
 元数据不能注入可执行代码。其他工作流须实现和验证后接入；收录或登记支持不改变协议发布状态。协议版本、工具版本、构建目录快照和项目状态格式分别管理；项目状态格式仍为 3，三字段引用不变。
 

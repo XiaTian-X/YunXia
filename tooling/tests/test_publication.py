@@ -76,7 +76,10 @@ class PublicationRecovery(unittest.TestCase):
         for key,value in [('user.name','Fixture'),('user.email','fixture@example.test'),('commit.gpgsign','false'),('core.hooksPath','/dev/null')]:
             subprocess.run(['git','-C',str(self.root),'config',key,value],check=True)
         write_repository(self.root)
-        life.create(self.root,'fixture','Fixture','Test only',b'Exact terms\n','1.0.0')
+        self.terms = b'# Exact terms\n\nSee [definitions](#definitions).\n\n## Definitions\n\nFictional terms.\n'
+        self.guide = b'[Definitions](LICENSE.md#definitions)\n'
+        life.create(self.root,'fixture','Fixture','Test only',self.terms,'1.0.0')
+        (self.root / 'agreements/fixture/adoption.md').write_bytes(self.guide)
         info=life.inspect(self.root,'fixture')
         life.review(self.root,'fixture',{'source_sha256':info['source_sha256'],'reviewer':'Fixture','date':'2026-11-02','decision':'approved','basis':'Test only','open_issues':[]})
         git_commit(self.root)
@@ -156,7 +159,9 @@ class PublicationRecovery(unittest.TestCase):
         self.assertEqual(result['latest'], result['released'])
         latest = self.root / 'agreements/fixture/latest'
         with zipfile.ZipFile(io.BytesIO(self.backend.contents['fixture-1.0.0.zip'])) as artifact:
-            self.assertEqual(artifact.read('LICENSE.txt'), b'Exact terms\n')
+            self.assertEqual(artifact.read('LICENSE.md'), self.terms)
+            self.assertEqual(artifact.read('adoption.md'), self.guide)
+            self.assertNotIn('LICENSE.txt', artifact.namelist())
             self.assertNotIn('text.txt', artifact.namelist())
             self.assertEqual({p.name: p.read_bytes() for p in latest.iterdir()},
                              {name: artifact.read(name) for name in artifact.namelist()})

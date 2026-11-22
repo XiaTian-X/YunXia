@@ -152,7 +152,7 @@ class CalendarPublications(unittest.TestCase):
         result = self.publish()
         self.assertEqual(result['released']['version'], '2026.11.24')
         self.assertEqual(result['latest'], result['released'])
-        self.assertEqual((self.target/'LICENSE.txt').read_bytes(), b'Text with exact bytes.\n')
+        self.assertEqual((self.target/'LICENSE.md').read_bytes(), b'Text with exact bytes.\n')
         self.assertEqual(self.publish(), result)
         life.withdraw(self.root, 'fixture', '2026.11.24',
                       {'date':'2026-11-24','confirmed_by':'Fixture','reason':'Fixture withdrawal'})
@@ -163,27 +163,34 @@ class CalendarPublications(unittest.TestCase):
             self.publish()
         self.assertFalse((self.root/'agreements/fixture/latest').exists())
 
-    def test_prepared_legacy_delivery_keeps_frozen_body_and_guide_after_working_rename(self):
+    def test_prepared_text_txt_delivery_keeps_frozen_files_after_markdown_migration(self):
+        self.check_prepared_plaintext_delivery('text.txt')
+
+    def test_prepared_license_txt_delivery_keeps_frozen_files_after_markdown_migration(self):
+        self.check_prepared_plaintext_delivery('LICENSE.txt')
+
+    def check_prepared_plaintext_delivery(self, old_name):
         working = self.root / 'agreements/fixture'
         guide = working / 'adoption.md'
-        old_guide = b'[License](text.txt)\n'
-        (working / 'LICENSE.txt').rename(working / 'text.txt')
+        old_guide = f'[License]({old_name})\n'.encode()
+        (working / 'LICENSE.md').rename(working / old_name)
         guide.write_bytes(old_guide)
         approve(self.root, 'fixture')
         self.candidate = self.freeze('Fixture using the legacy package layout')
         self.prepare()
         prepared = self.record('2026.11.22')
 
-        (working / 'text.txt').rename(working / 'LICENSE.txt')
-        guide.write_bytes(b'[License](LICENSE.txt)\n')
+        (working / old_name).rename(working / 'LICENSE.md')
+        (working / 'LICENSE.md').write_bytes(b'# New terms\n\n## Definitions\n')
+        guide.write_bytes(b'[Definitions](LICENSE.md#definitions)\n')
         git_commit(self.root, 'Switch the working license filename')
         result = self.publish()
         self.assertEqual(self.publish(), result)
         self.assertEqual(self.record('2026.11.22')['files'], prepared['files'])
         for package in (self.target, working / 'latest'):
-            self.assertEqual((package / 'text.txt').read_bytes(), b'Text with exact bytes.\n')
+            self.assertEqual((package / old_name).read_bytes(), b'Text with exact bytes.\n')
             self.assertEqual((package / 'adoption.md').read_bytes(), old_guide)
-            self.assertFalse((package / 'LICENSE.txt').exists())
+            self.assertFalse((package / 'LICENSE.md').exists())
 
     def test_linked_checkouts_reuse_one_withdrawal_and_can_merge(self):
         version = self.publish()['released']['version']

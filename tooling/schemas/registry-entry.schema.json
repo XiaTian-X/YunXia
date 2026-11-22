@@ -2,12 +2,24 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "$defs": {
-    "licenseFiles": { "required": ["LICENSE.txt"], "not": { "required": ["text.txt"] } },
-    "legacyFiles": { "required": ["text.txt"], "not": { "required": ["LICENSE.txt"] } },
+    "markdownFiles": { "required": ["LICENSE.md"], "propertyNames": { "not": { "enum": ["LICENSE.txt", "text.txt"] } } },
+    "licenseFiles": { "required": ["LICENSE.txt"], "propertyNames": { "not": { "enum": ["LICENSE.md", "text.txt"] } } },
+    "legacyFiles": { "required": ["text.txt"], "propertyNames": { "not": { "enum": ["LICENSE.md", "LICENSE.txt"] } } },
+    "markdownSnapshot": { "properties": { "files": { "$ref": "#/$defs/markdownFiles" } }, "required": ["files"] },
     "licenseSnapshot": { "properties": { "files": { "$ref": "#/$defs/licenseFiles" } }, "required": ["files"] },
     "legacySnapshot": { "properties": { "files": { "$ref": "#/$defs/legacyFiles" } }, "required": ["files"] }
   },
   "oneOf": [
+    {
+      "properties": {
+        "files": { "$ref": "#/$defs/markdownFiles" },
+        "source": { "properties": {
+          "files": { "$ref": "#/$defs/markdownFiles" },
+          "snapshot": { "$ref": "#/$defs/markdownSnapshot" }
+        } },
+        "review": { "properties": { "source_snapshot": { "$ref": "#/$defs/markdownSnapshot" } } }
+      }
+    },
     {
       "properties": {
         "files": { "$ref": "#/$defs/licenseFiles" },
@@ -316,7 +328,7 @@
           "version": { "pattern": "^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}-draft\\.[1-9][0-9]*$" },
           "files": {
             "required": ["adoption.md"],
-            "propertyNames": { "enum": ["LICENSE.txt", "text.txt", "adoption.md", "notes.md"] }
+            "propertyNames": { "enum": ["LICENSE.md", "LICENSE.txt", "text.txt", "adoption.md", "notes.md"] }
           },
           "source": { "required": ["fixed_at", "snapshot", "source_sha256", "metadata_sha256", "target_version"] }
         },
