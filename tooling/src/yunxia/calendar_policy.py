@@ -51,6 +51,65 @@ def enabled(root):
     return require_repository(root).get('versioning') == POLICY
 
 
+def _legacy_record_exists(root, aid, version, tag, source):
+    from . import gitstore
+    from .catalog import Catalog
+    from .common import CatalogError, parse_json
+    from .publication import _linked_checkouts
+
+    rel = f'registry/{aid}/{version}.json'
+
+    def matches(record):
+        origin = record.get('source') if isinstance(record, dict) else None
+        return (isinstance(origin, dict) and (origin.get('tag'), origin.get('commit')) == (tag, source)
+                and record.get('version') == version and record.get('agreement_id') == aid
+                and record.get('status') in ('candidate', 'prepared', 'released'))
+
+    def verified(revision):
+        try:
+            value = parse_json(gitstore.read_blob(root, revision, rel))
+            return matches(value) and matches(Catalog(root, commit=revision).select(aid, version))
+        except (CatalogError, ValueError):
+            return False
+
+    # Detached peers can retain a completed operation, but an uncommitted
+    # registry write is not a durable pre-policy record.
+    tips = {'HEAD'}
+    for peer in _linked_checkouts(root):
+        tip = gitstore.run(peer, ['rev-parse', '--verify', 'HEAD^{commit}'], False)
+        if tip.returncode == 0:
+            tips.add(tip.stdout.decode('ascii').strip())
+    history = gitstore.run(root, ['log', '--full-history', '-m', '--format=%H', '--branches', '--remotes',
+                                  *sorted(tips), '--', rel])
+    return any(verified(revision) for revision in dict.fromkeys(history.stdout.decode().splitlines()))
+
+
+def _check_legacy_reservations(root, catalog):
+    """A pre-calendar tag may be the only surviving half of a freeze or preparation."""
+    from . import gitstore
+    from .common import CatalogError, parse_json, segment
+
+    registered = {entry['source']['tag'] for entry in catalog.entries}
+    for agreement in catalog.agreements.values():
+        aid = agreement['agreement_id']
+        prefix = f'{aid}/v'
+        for tag, (source, message) in gitstore.tagged_intents(root, aid).items():
+            version = tag.removeprefix(prefix)
+            if (tag in registered or not tag.startswith(prefix) or not segment(version)
+                    or message != 'Fixed protocol version ' + tag):
+                continue
+            try:
+                metadata = parse_json(gitstore.read_blob(root, source, f'agreements/{aid}/agreement.json'))
+            except CatalogError as error:
+                if error.code == 'GIT_SOURCE_UNAVAILABLE':
+                    continue
+                raise
+            if (isinstance(metadata, dict) and metadata.get('agreement_id') == aid
+                    and isinstance(metadata.get('review'), dict) and metadata['review'].get('decision') == 'approved'
+                    and not _legacy_record_exists(root, aid, version, tag, source)):
+                raise CatalogError('CALENDAR_UPGRADE_PENDING_VERSION', [tag, f'registry/{aid}/{version}.json'])
+
+
 def enable(root, repository_id):
     from .catalog import Catalog, require_repository
     from .common import CatalogError, atomic_write, json_bytes, safe_path
@@ -65,6 +124,7 @@ def enable(root, repository_id):
         raise CatalogError('REPOSITORY_IDENTITY_CHANGED', ['repository.json'])
     changed = 'versioning' not in marker
     if changed:
+        _check_legacy_reservations(root, catalog)
         marker['versioning'] = POLICY
         atomic_write(path, json_bytes(marker), mode=path.stat().st_mode & 0o777)
     return {'repository_id': repository_id, 'versioning': POLICY, 'changed': changed}

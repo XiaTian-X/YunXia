@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from yunxia import calendar_policy, calendar_versions, gitstore, lifecycle, publication, sources
@@ -36,6 +37,49 @@ class CalendarCatalog(unittest.TestCase):
             file.write_bytes(content)
         return bundle
 
+    def test_upgrade_preserves_tag_only_legacy_operations_and_recognizes_completed_branches(self):
+        root = copy_catalog(self.sandbox / 'legacy-reservations')
+        aid = 'yunxia-license'
+        marker = root / 'repository.json'
+        before = marker.read_bytes()
+        approve(root, aid)
+        source = gitstore.head(root)
+        gitstore.run(root, ['tag', '-a', aid + '/vuser', source, '-m', 'Ordinary project milestone'])
+
+        def interrupt_and_recover(operation, version):
+            with patch.object(lifecycle, 'write', side_effect=OSError('Interrupted after tag')):
+                with self.assertRaises(OSError):
+                    operation()
+            tag = aid + '/v' + version
+            oid = gitstore.run(root, ['rev-parse', 'refs/tags/' + tag]).stdout
+            with self.assertRaisesRegex(CatalogError, 'CALENDAR_UPGRADE_PENDING_VERSION') as caught:
+                calendar_policy.enable(root, 'fixture-repository')
+            self.assertIn(tag, caught.exception.paths)
+            self.assertEqual(marker.read_bytes(), before)
+            self.assertFalse(lifecycle.record_path(root, aid, version).exists())
+            operation()
+            self.assertEqual(oid, gitstore.run(root, ['rev-parse', 'refs/tags/' + tag]).stdout)
+            git_commit(root, 'Record recovered ' + version)
+
+        rc = 'legacy-rc'
+        interrupt_and_recover(lambda: lifecycle.freeze(root, aid, rc, 'Legacy notes'), rc)
+        candidate = Catalog(root).select(aid, rc)
+        decision = {'date':'2026-11-22', 'confirmed_by':'Fixture', 'basis':'Fixture only',
+                    'candidate_sha256':candidate['_package_sha256']}
+        version = candidate['source']['target_version']
+        interrupt_and_recover(lambda: lifecycle.prepare_publication(
+            root, aid, rc, version, self.sandbox/'unused-delivery', decision), version)
+        gitstore.run(root, ['checkout', '--detach', source])
+        self.assertFalse(lifecycle.record_path(root, aid, version).exists())
+        peer = self.sandbox / 'detached-peer'
+        gitstore.run(root, ['worktree', 'add', '-q', '--detach', str(peer), source])
+        lifecycle.freeze(peer, aid, 'peer-candidate', 'Peer fixture')
+        with self.assertRaisesRegex(CatalogError, 'CALENDAR_UPGRADE_PENDING_VERSION'):
+            calendar_policy.enable(root, 'fixture-repository')
+        self.assertEqual(marker.read_bytes(), before)
+        git_commit(peer, 'Retain legacy candidate in detached worktree')
+        self.assertTrue(calendar_policy.enable(root, 'fixture-repository')['changed'])
+
     def test_calendar_activation_validates_the_proposed_policy_before_writing_it(self):
         root = copy_catalog(self.sandbox / 'legacy')
         marker = root / 'repository.json'
@@ -64,6 +108,7 @@ class CalendarCatalog(unittest.TestCase):
         path.write_bytes(json_bytes(dict(baseline, target_version='0.9.3')))
         with self.assertRaisesRegex(CatalogError, 'INVALID_CALENDAR_VERSION'):
             Catalog(self.root)
+
         path.write_bytes(json_bytes(dict(baseline, target_version='auto')))
         git_commit(self.root, 'Start a new revision under calendar policy')
         path.write_bytes(json_bytes(baseline))
@@ -72,6 +117,19 @@ class CalendarCatalog(unittest.TestCase):
         revision = git_commit(self.root, 'Try restoring the old target after the revision')
         with self.assertRaisesRegex(CatalogError, 'INVALID_CALENDAR_VERSION'):
             Catalog(self.root, commit=revision)
+
+    def test_create_cannot_select_legacy_numbers_from_an_uncommitted_policy_downgrade(self):
+        marker = self.root / 'repository.json'
+        original = marker.read_bytes()
+        downgraded = json.loads(original)
+        del downgraded['versioning']
+        marker.write_bytes(json_bytes(downgraded))
+        with self.assertRaisesRegex(CatalogError, 'REPOSITORY_HISTORY_CHANGED'):
+            lifecycle.create(self.root, 'new', 'Fixture', 'Test', b'Fixture', '1.2.3')
+        self.assertFalse((self.root / 'agreements/new').exists())
+        marker.write_bytes(original)
+        lifecycle.create(self.root, 'new', 'Fixture', 'Test', b'Fixture', None)
+        self.assertEqual(lifecycle.metadata(self.root, 'new')['target_version'], 'auto')
 
     def test_fixed_draft_schema_matches_tag_and_payload_contract(self):
         from jsonschema import Draft202012Validator

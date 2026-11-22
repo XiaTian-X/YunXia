@@ -21,13 +21,55 @@ def validate_repository(data):
     return data
 
 
-def require_repository(root):
+def _history_commits(root, rel, roots):
+    if not roots:
+        return []
+    return gitstore.run(root, ['log', '--full-history', '--format=%H',
+                               *roots, '--', rel]).stdout.decode().splitlines()
+
+
+def _control_history(root, head, rel, current):
+    """The root marker and migration cannot be erased, even on a merged branch."""
+    roots = [head] if head is not None else []
+    old_marker = {k: v for k, v in current.items() if k != 'versioning'} if (
+        rel == 'repository.json' and 'versioning' in current) else None
+    legacy_commits = []
+    policy_commits = []
+    for commit in _history_commits(root, rel, roots):
+        try:
+            before = parse_json(gitstore.read_blob(root, commit, rel))
+        except (CatalogError, ValueError):
+            raise CatalogError('REPOSITORY_HISTORY_CHANGED', [rel]) from None
+        if old_marker is not None:
+            if before == old_marker:
+                legacy_commits.append(commit)
+                continue
+            policy_commits.append(commit)
+        if before != current:
+            raise CatalogError('REPOSITORY_HISTORY_CHANGED', [rel])
+    # An old marker is valid before adoption or on a parallel legacy branch.
+    # A later removal followed by reactivation must remain detectable.
+    for legacy in legacy_commits:
+        for adopted in policy_commits:
+            result = gitstore.run(root, ['merge-base', '--is-ancestor', adopted, legacy], False)
+            if result.returncode != 1:
+                raise CatalogError('REPOSITORY_HISTORY_CHANGED', [rel])
+
+
+def require_repository(root, *, check_history=False):
     gitstore.require_root(root)
     try:
         data = parse_json(safe_path(root, 'repository.json').read_bytes().decode('utf-8'))
     except (OSError, ValueError):
         raise CatalogError('PROTOCOL_REPOSITORY_REQUIRED', ['repository.json']) from None
-    return validate_repository(data)
+    marker = validate_repository(data)
+    if check_history:
+        if gitstore.run(root, ['rev-parse', '--is-shallow-repository']).stdout.strip() != b'false':
+            raise CatalogError('GIT_HISTORY_INCOMPLETE')
+        head = gitstore.run(root, ['rev-parse', '--verify', 'HEAD^{commit}'], False)
+        if head.returncode == 0:
+            _control_history(root, head.stdout.decode().strip(), 'repository.json', marker)
+    return marker
 
 
 def validate_review_dependencies(value):
@@ -135,6 +177,15 @@ def validate_reference(ref):
     return ref
 
 
+def validate_text(body, *, code='CATALOG_TEXT_INVALID', paths=None):
+    try:
+        body.decode('utf-8')
+    except UnicodeError:
+        raise CatalogError(code, paths) from None
+    if not body.strip():
+        raise CatalogError(code, paths)
+
+
 def reference(entry):
     return validate_reference({k: entry.get(k) for k in sorted(REFERENCE_KEYS)})
 
@@ -206,7 +257,7 @@ class Catalog:
                 raise CatalogError('PROTOCOL_REPOSITORY_REQUIRED', ['repository.json'])
             self.repository = validate_repository(self._json('repository.json'))
             self._enforce_calendar = validate_calendar_upgrade or self.repository.get('versioning') == calendar_policy.POLICY
-            self._control_history('repository.json', self.repository)
+            _control_history(self.root, self._head, 'repository.json', self.repository)
             self._migration_history()
             if adapter_data is None: adapter_data={'format_version':1,'supported':[]}
         bases=[]
@@ -300,41 +351,10 @@ class Catalog:
             result.append(path)
         return result
 
-    def _history_commits(self, rel, roots):
-        if not roots:
-            return []
-        return gitstore.run(self.root, ['log', '--full-history', '--format=%H',
-                                       *roots, '--', rel]).stdout.decode().splitlines()
-
-    def _control_history(self, rel, current):
-        """The root marker and migration cannot be erased, even on a merged branch."""
-        roots=[self._head] if self._head is not None else []
-        legacy_commits = []
-        policy_commits = []
-        for commit in self._history_commits(rel, roots):
-            try:
-                before=parse_json(gitstore.read_blob(self.root,commit,rel).decode('utf-8'))
-            except (CatalogError, ValueError):
-                raise CatalogError('REPOSITORY_HISTORY_CHANGED', [rel]) from None
-            if rel == 'repository.json' and 'versioning' in current:
-                if before == {k: v for k, v in current.items() if k != 'versioning'}:
-                    legacy_commits.append(commit)
-                    continue
-                policy_commits.append(commit)
-            if before!=current:
-                raise CatalogError('REPOSITORY_HISTORY_CHANGED', [rel])
-        # An old marker is valid before adoption or on a parallel legacy branch.
-        # A later removal followed by reactivation must remain detectable.
-        for legacy in legacy_commits:
-            for adopted in policy_commits:
-                result = gitstore.run(self.root, ['merge-base', '--is-ancestor', adopted, legacy], False)
-                if result.returncode != 1:
-                    raise CatalogError('REPOSITORY_HISTORY_CHANGED', [rel])
-
     def _migration_history(self):
         path=self.repository['migration']
         if path is None:
-            if self._exists(MIGRATION_PATH) or self._history_commits(MIGRATION_PATH, self.history_roots):
+            if self._exists(MIGRATION_PATH) or _history_commits(self.root, MIGRATION_PATH, self.history_roots):
                 raise CatalogError('REPOSITORY_HISTORY_CHANGED', [MIGRATION_PATH])
             return
         if not self._is_file(path):
@@ -352,7 +372,7 @@ class Catalog:
                 or not retained['ref'].startswith('refs/heads/history/')
                 or gitstore.run(self.root,['check-ref-format',retained['ref']],False).returncode):
             raise CatalogError('MIGRATION_FORMAT', [path])
-        self._control_history(path,data)
+        _control_history(self.root, self._head, path, data)
         commit=origin['cutoff_commit']
         tree=gitstore.list_tree(self.root,commit,'registry')
         registry_paths={p for p in tree if re.fullmatch(r'registry/[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*\.json',p)}
@@ -467,9 +487,7 @@ class Catalog:
         for name,content in payload.items():
             if sha256(content)!=files[name]:raise CatalogError('AGREEMENT_TEXT_HASH_MISMATCH' if name=='text.txt' else 'RELEASE_FILE_HASH_MISMATCH',[rel])
         body=payload['text.txt']
-        try:body.decode('utf-8')
-        except UnicodeError:raise CatalogError('CATALOG_TEXT_INVALID') from None
-        if not body.strip():raise CatalogError('CATALOG_TEXT_INVALID')
+        validate_text(body)
         if m['status']=='fixed-draft':
             if 'review' in m or set(files) != ({'text.txt', 'adoption.md', 'notes.md'} if 'notes' in m else {'text.txt','adoption.md'}):
                 raise CatalogError('DRAFT_SNAPSHOT_INVALID', [rel])
@@ -534,7 +552,7 @@ class Catalog:
 
     def _frozen_record(self,m,rel):
         """Preserve every reachable committed fact, including merged side branches."""
-        commits=self._history_commits(rel, self.history_roots)
+        commits=_history_commits(self.root, rel, self.history_roots)
         fixed={'format_version','agreement_id','version','sha256','display_name','kind','source','files','notes','review'}
         transitions={'imported-draft':{'imported-draft'},'fixed-draft':{'fixed-draft'},'candidate':{'candidate'},'prepared':{'prepared','released'},'released':{'released'}}
         # Grandfather only versions that actually existed before the repository

@@ -10,6 +10,17 @@ from .common import CatalogError, read_json, safe_path
 from . import lifecycle as life
 
 
+def _print_json(value, *, indent=None):
+    text = json.dumps(value, ensure_ascii=False, indent=indent)
+    encoding = getattr(sys.stdout, 'encoding', None)
+    if encoding and not text.isascii():
+        try:
+            text.encode(encoding)
+        except UnicodeEncodeError:
+            text = json.dumps(value, ensure_ascii=True, indent=indent)
+    print(text)
+
+
 def main(argv=None):
     argv=list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == '--version':
@@ -36,7 +47,7 @@ def main(argv=None):
             with life.locked(root):
                 path=safe_path(root,'repository.json')
                 if a.action == 'enable-calendar':
-                    print(json.dumps(calendar_policy.enable(root, a.id), ensure_ascii=False, indent=2))
+                    _print_json(calendar_policy.enable(root, a.id), indent=2)
                     return 0
                 if path.exists():raise CatalogError('REPOSITORY_ALREADY_INITIALIZED')
                 if (root/'sources.lock.json').exists() or (root/'sources.lock.json').is_symlink():raise CatalogError('REPOSITORY_IS_TOOL_SOURCE')
@@ -123,7 +134,7 @@ def main(argv=None):
                     return life.fix_draft(root, a.id, a.version, notes)
                 if a.action=='freeze':
                     if a.notes is None:raise CatalogError('RELEASE_NOTES_REQUIRED')
-                    return life.freeze(root,a.id,a.version,a.notes.read_text())
+                    return life.freeze(root,a.id,a.version,a.notes.read_text(encoding='utf-8'))
                 if a.action=='publish':
                     if a.input is None or (a.destination is None)==(a.github is None):raise CatalogError('PUBLICATION_DECISION_REQUIRED')
                     decision=read_json(a.input)
@@ -144,10 +155,10 @@ def main(argv=None):
             if a.action in ('inspect','verify-publication'):result=run()
             else:
                 with life.locked(root):result=run()
-        print(json.dumps(result,ensure_ascii=False,indent=2))
+        _print_json(result, indent=2)
         return 2 if result.get('valid') is False or 'error' in result else 0
     except CatalogError as e:
-        print(json.dumps({'error':e.code,'paths':e.paths},ensure_ascii=False));return 2
+        _print_json({'error':e.code,'paths':e.paths});return 2
     except (OSError,ValueError,TypeError):
         print(json.dumps({'error':'IO_OR_FORMAT_ERROR'}));return 2
 

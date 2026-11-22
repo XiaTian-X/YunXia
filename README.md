@@ -33,7 +33,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 维护工具与 Skill | 0.7.1 |
+| 维护工具与 Skill | 0.7.2 |
 | 协议仓库默认位置 | `repositories/YunXia-Agreements/`，父仓整体忽略 |
 | 构建协议来源 | [sources.lock.json](sources.lock.json) 固定仓库与完整目录提交 |
 | 当前构建收录 | 允夏许可证的三份 imported-draft，确切范围由来源锁决定 |

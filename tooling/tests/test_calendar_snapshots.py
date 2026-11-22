@@ -148,6 +148,24 @@ class CalendarSnapshots(unittest.TestCase):
         self.assertFalse(list(self.root.glob('.yunxia-snapshot-*.json')))
         self.assertEqual(gitstore.run(self.root, ['tag', '--list']).stdout, b'')
 
+    def test_edited_non_utf8_terms_do_not_consume_a_draft_or_candidate_number(self):
+        terms = self.root / 'agreements/fixture/text.txt'
+        terms.write_bytes('示例正文'.encode('gb18030'))
+        self.commit()
+        self.error('CATALOG_TEXT_INVALID', life.fix_draft, self.root, 'fixture')
+        self.error('CATALOG_TEXT_INVALID', life.freeze, self.root, 'fixture', None, 'Fixture notes')
+        self.assertEqual(gitstore.run(self.root, ['tag', '--list']).stdout, b'')
+        self.assertFalse((self.root / 'registry/fixture').exists())
+
+        terms.write_text('示例正文', encoding='utf-8')
+        self.commit()
+        draft = life.fix_draft(self.root, 'fixture')['frozen']
+        self.approve()
+        candidate = life.freeze(self.root, 'fixture', None, 'Fixture notes')['frozen']
+        self.assertEqual((draft['version'], candidate['version']),
+                         ('2026.11.22-draft.1', '2026.11.22-rc.1'))
+        self.assertEqual(Catalog(self.root).resolve(candidate)['_text'], terms.read_bytes())
+
     def test_reserved_ordinary_draft_recovers_original_metadata_after_review(self):
         original_commit = gitstore.head(self.root)
         with patch.object(life, 'atomic_create', side_effect=OSError('interrupted before registry')):
@@ -160,6 +178,28 @@ class CalendarSnapshots(unittest.TestCase):
         self.assertEqual(fixed['frozen']['version'], '2026.11.22-draft.1')
         self.assertNotIn('review', Catalog(self.root).resolve(fixed['frozen']))
         self.assertTrue(life.inspect(self.root, 'fixture')['review_current_and_approved'])
+
+    def test_unreadable_adoption_guide_stops_freeze_but_binary_template_is_valid(self):
+        folder = self.root / 'agreements/fixture'
+        guide = folder / 'adoption.md'
+        guide.write_bytes('采用说明'.encode('gb18030'))
+        templates = folder / 'templates'
+        templates.mkdir()
+        (templates / 'logo.png').write_bytes(b'\x89PNG\r\n\x1a\n')
+        self.commit()
+        for operation in (lambda: life.fix_draft(self.root, 'fixture'),
+                          lambda: life.freeze(self.root, 'fixture', None, 'Fixture notes')):
+            with self.assertRaises(CatalogError) as caught:
+                operation()
+            self.assertEqual((caught.exception.code, caught.exception.paths),
+                             ('WORKING_DOCUMENT_INVALID', [str(guide)]))
+        self.assertEqual(gitstore.run(self.root, ['tag', '--list']).stdout, b'')
+        guide.write_text('采用说明', encoding='utf-8')
+        self.commit()
+        frozen = life.fix_draft(self.root, 'fixture')['frozen']
+        entry = Catalog(self.root).resolve(frozen)
+        self.assertEqual(entry['_payload']['adoption.md'], guide.read_bytes())
+        self.assertIn('templates/logo.png', entry['source']['snapshot']['files'])
 
     def test_legacy_version_named_auto_can_be_a_revision_base(self):
         legacy = copy_catalog(self.root/'legacy')

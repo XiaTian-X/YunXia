@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import zipfile
 from . import VERSION, calendar_policy, calendar_versions, gitstore
-from .catalog import Catalog, reference
+from .catalog import Catalog, reference, validate_text
 from .common import CatalogError, atomic_create, atomic_write, canonical_sha256, exclusive_guard, json_bytes, parse_json, read_json, safe_path, sha256
 
 
@@ -43,6 +43,10 @@ def _decision(decision):
         raise CatalogError('PUBLICATION_DECISION_REQUIRED')
     try: date.fromisoformat(decision['date'])
     except ValueError: raise CatalogError('PUBLICATION_DECISION_REQUIRED') from None
+
+
+def _check_delivery_guide(guide):
+    validate_text(guide, code='PUBLICATION_GUIDE_INVALID', paths=['adoption.md'])
 
 
 def _prepared_record(record):
@@ -153,7 +157,7 @@ def _linked_checkouts(root):
             yield checkout
 
 
-def _known_completion(root, record):
+def _known_completion(root, record, *, include_withdrawal=False):
     """Recover the original receipt from a linked checkout or a retained branch."""
     if 'fixed_at' not in record['source']:
         return record
@@ -170,10 +174,16 @@ def _known_completion(root, record):
         entry = _record(Catalog(checkout, commit=commit).select(aid, version))
         if entry != value or _prepared_record(entry) != prepared:
             raise CatalogError('PUBLICATION_RECORD_CONFLICT', [rel])
-        if entry.get('withdrawal'):
+        withdrawal = entry.get('withdrawal')
+        if withdrawal and not include_withdrawal:
             raise CatalogError('PUBLICATION_WITHDRAWN', [rel])
-        if known['status'] == 'released' and known != entry:
-            raise CatalogError('PUBLICATION_RECORD_CONFLICT', [rel])
+        if known['status'] == 'released':
+            if known['publication']['receipt'] != entry['publication']['receipt']:
+                raise CatalogError('PUBLICATION_RECORD_CONFLICT', [rel])
+            if known.get('withdrawal'):
+                if withdrawal and withdrawal != known['withdrawal']:
+                    raise CatalogError('WITHDRAWAL_RECORD_CHANGED', [rel])
+                return  # An earlier release record cannot undo the withdrawal.
         known = entry
 
     for checkout in _linked_checkouts(root):
@@ -195,6 +205,10 @@ def _known_completion(root, record):
             raise CatalogError('PUBLICATION_RECORD_CONFLICT', [rel, commit]) from None
         consider(value, root, commit)
     return known
+
+
+def retained_withdrawal(root, entry):
+    return _known_completion(root, _record(entry), include_withdrawal=True).get('withdrawal')
 
 
 def _prepare(root, aid, candidate, version, method, channel, decision, for_delivery):
@@ -248,6 +262,8 @@ def _prepare(root, aid, candidate, version, method, channel, decision, for_deliv
         if _prepared_record(previous) != record: raise CatalogError('PUBLICATION_INTENT_CONFLICT',[str(path)])
         return previous,files
     # Reserve this version before the first external effect. The tag also pins its source.
+    if gitstore.tag_commit(root, record['source']['tag']) is None:
+        _check_delivery_guide(entry['_payload']['adoption.md'])
     if calendar:
         tag, commit = record['source']['tag'], record['source']['commit']
         message = _intent_message(record, entry['_package_sha256'])
@@ -298,7 +314,7 @@ def _complete(root, record, receipt):
 def sync_after_decision(root, aid, result):
     """Report the recorded publication or withdrawal even if latest needs a retry."""
     try:
-        latest = sync_latest(root, aid)['latest']
+        latest = _sync_latest(root, aid)['latest']  # The publishing/withdrawing operation holds the guard.
         return {**result, 'latest': latest}
     except CatalogError as exc:
         cause = {'error': exc.code, 'paths': exc.paths}
@@ -318,6 +334,21 @@ def _check_delivery_day(version, instant):
         raise CatalogError('PUBLICATION_DATE_MISMATCH', [version, actual])
 
 
+def _read_delivery_bounds(path, binding):
+    if not path.exists():
+        return None
+    if not path.is_file():
+        raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(path)])
+    evidence = read_json(path)
+    if (not isinstance(evidence, dict) or any(evidence.get(k) != v for k, v in binding.items())
+            or 'before' not in evidence or evidence.keys() - binding.keys() - {'before', 'after'}):
+        raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(path)])
+    before = _time(evidence['before'])
+    if 'after' in evidence and _time(evidence['after']) < before:
+        raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(path)])
+    return evidence
+
+
 def _local_calendar_delivery(root, record, files):
     """Bound the instant of the atomic directory rename, retaining evidence for receipt recovery."""
     from . import lifecycle as life
@@ -326,37 +357,41 @@ def _local_calendar_delivery(root, record, files):
     target = Path(pub['channel'])
     filename = '.yunxia-delivery-' + pub['manifest_sha256'] + '.json'
     witness = safe_path(_common_dir(root), filename)
+    binding = {'channel': pub['channel'], 'manifest_sha256': pub['manifest_sha256']}
+    shared = _read_delivery_bounds(witness, binding)
+    evidence = shared
     # 0.7.0 kept interrupted transactions inside the initiating checkout. Read
     # peer witnesses without cleaning up another checkout's private evidence.
+    local_previous = None
     for checkout in (root, *_linked_checkouts(root)):
         previous = safe_path(checkout, filename)
-        if not previous.exists():
+        old = _read_delivery_bounds(previous, binding)
+        if old is None:
             continue
-        if not previous.is_file():
-            raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(previous)])
-        contents = previous.read_bytes()
-        if witness.exists():
-            if not witness.is_file() or contents != witness.read_bytes():
-                raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(previous), str(witness)])
-        else:
-            atomic_create(witness, contents)
+        if evidence is not None and _time(old['before']) != _time(evidence['before']):
+            raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(previous), str(witness)])
+        # For the same rename, an earlier observation proves a tighter upper
+        # bound. A later observation (even on the next day) cannot loosen it.
+        if evidence is None or ('after' in old and
+                ('after' not in evidence or _time(old['after']) < _time(evidence['after']))):
+            evidence = old
         if checkout == root:
-            previous.unlink()
-    binding = {'channel': pub['channel'], 'manifest_sha256': pub['manifest_sha256']}
-    evidence = None
-    if witness.exists():
-        if not witness.is_file():
-            raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(witness)])
-        evidence = read_json(witness)
-        if (not isinstance(evidence, dict) or any(evidence.get(k) != v for k,v in binding.items())
-                or set(evidence) - {'channel','manifest_sha256','before','after'}):
-            raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(witness)])
+            local_previous = previous
+    if shared is None and evidence is not None:
+        atomic_create(witness, json_bytes(evidence))
+    elif evidence != shared:
+        atomic_write(witness, json_bytes(evidence))
+    if local_previous is not None:
+        local_previous.unlink()
     if record['status'] == 'released':
         if not life.tree_matches(target, files):
             raise CatalogError('PUBLICATION_DELIVERY_CHANGED', [str(target)])
         delivered_at = _time(pub['receipt']['delivered_at'])
-        if evidence is not None and _time(evidence.get('after')) != delivered_at:
-            raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(witness)])
+        if evidence is not None:
+            before = _time(evidence['before'])
+            if (before > delivered_at or calendar_versions.day(before) != version
+                    or ('after' in evidence and delivered_at > _time(evidence['after']))):
+                raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(witness)])
         return delivered_at, witness
 
     if target.exists():
@@ -369,6 +404,7 @@ def _local_calendar_delivery(root, record, files):
     else:
         if evidence is not None:
             raise CatalogError('PUBLICATION_RECOVERY_REQUIRED', [str(witness), str(target)])
+        _check_delivery_guide(files['adoption.md'])
         _check_delivery_day(version, calendar_versions.now())
 
         def before_install():
@@ -417,7 +453,10 @@ def _publish_local(root, aid, candidate, version, destination, decision):
             raise CatalogError('PUBLICATION_RECOVERY_REQUIRED', [str(target), record['version']]) from None
     else:
         if target.exists() and not life.tree_matches(target,files):raise CatalogError('FIXED_VERSION_EXISTS',[str(target)])
-        if not target.exists():life.put_new_tree(target,files)
+        if not target.exists():
+            if known['status'] != 'released':
+                _check_delivery_guide(files['adoption.md'])
+            life.put_new_tree(target,files)
         if not life.tree_matches(target,files):raise CatalogError('PUBLICATION_DELIVERY_CHANGED',[str(target)])
     receipt = known['publication'].get('receipt') or _receipt(
         record, record['publication']['assets'], None, str(target), delivered_at)
@@ -559,6 +598,10 @@ def _publish_github(root, aid, candidate, version, repository, decision, backend
         validate_release(release)
     if release is None and known['status']=='released':
         raise CatalogError('PUBLICATION_NOT_PUBLIC')
+    if known['status'] != 'released' and (release is None or release.get('draft') is True):
+        source = record['source']
+        _check_delivery_guide(gitstore.read_blob(root, source['commit'], source['files']['adoption.md'],
+                                                record['files']['adoption.md']))
     if calendar and (release is None or release.get('draft') is True):
         _check_delivery_day(version, calendar_versions.now())
     create_tag = known['status'] != 'released' and (release is None or release.get('draft') is True)
@@ -690,6 +733,11 @@ def expected_latest(catalog, aid):
 
 
 def sync_latest(root, aid):
+    with _delivery_guard(root, aid):
+        return _sync_latest(root, aid)
+
+
+def _sync_latest(root, aid):
     from . import lifecycle as life
     from .latest import update_latest
     target = life.folder(root, aid) / 'latest'
@@ -697,6 +745,10 @@ def sync_latest(root, aid):
     if not any(m['agreement_id'] == aid for m in catalog.agreements.values()):
         raise CatalogError('AGREEMENT_NOT_FOUND', [aid])
     ref, files = expected_latest(catalog, aid)
+    if ref is not None:
+        selected = catalog.resolve(ref)
+        if retained_withdrawal(root, selected) is not None:
+            raise CatalogError('LATEST_WITHDRAWAL_NOT_IN_CHECKOUT', [selected['_manifest']])
     known = {e['publication']['manifest_sha256'] for e in catalog.entries
              if e['agreement_id'] == aid and e['status'] == 'released'}
     return {'latest': ref, 'latest_updated': update_latest(target, files, known)}

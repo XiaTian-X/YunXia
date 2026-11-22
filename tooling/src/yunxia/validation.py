@@ -106,7 +106,12 @@ def check(root, run_tests=False, *, scope='tool'):
             try:read_json(p)
             except CatalogError:errors.append({'code':'INVALID_JSON','path':str(p.relative_to(root))})
         if p.suffix!='.md':continue
-        content=re.sub(r'```[\s\S]*?```','',p.read_text())
+        try:
+            markdown = p.read_text(encoding='utf-8')
+        except UnicodeDecodeError:
+            errors.append({'code':'INVALID_MARKDOWN_ENCODING','path':str(p.relative_to(root))})
+            continue
+        content=re.sub(r'```[\s\S]*?```','',markdown)
         for target in re.findall(r'(?<!!)\[[^\]]+\]\(([^)]+)\)',content):
             target=target.strip('<>').split('#')[0]
             if not target or re.match(r'[A-Za-z][A-Za-z0-9+.-]*:',target):continue

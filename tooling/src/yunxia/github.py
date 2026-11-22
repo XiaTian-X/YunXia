@@ -8,6 +8,7 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, build_opener
+from uuid import uuid4
 from . import gitstore
 from .common import CatalogError, parse_json, valid_relative_path
 
@@ -75,11 +76,14 @@ class GitHub:
             if len(destinations) != 1:
                 raise CatalogError('PUBLICATION_ORIGIN_MISMATCH', [self.repository])
             self._check_origin_url(destinations[0])
-            # Never force-update, mirror, run hooks, or push other tags/submodules.
-            gitstore.run(root, ['-c','remote.origin.mirror=false',
-                                '-c','credential.https://github.com.helper=!gh auth git-credential',
+            # A one-use pushInsteadOf expansion binds the already resolved URL.
+            # The URL may carry credentials. Supply it through process config
+            # and keep both the checked destination and object fixed for the push.
+            destination = 'yunxia-publish-' + uuid4().hex
+            gitstore.run(root, ['-c','credential.https://github.com.helper=!gh auth git-credential',
                                 'push','--no-verify','--no-follow-tags','--recurse-submodules=no',
-                                'origin',expected+':'+ref], check=False)
+                                destination,expected+':'+ref], check=False,
+                         config={f'url.{destinations[0]}.pushInsteadOf': destination})
             # A request may have taken effect despite a transport error.
             remote = self.api(endpoint, missing=True)
         if remote is None:

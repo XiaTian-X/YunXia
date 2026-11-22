@@ -88,7 +88,7 @@ class Lifecycle(unittest.TestCase):
         self.freeze()
         decision = Path(self.temp.name) / 'publish.json'
         decision.write_text(json.dumps(self.decision()))
-        with patch('yunxia.publication.sync_latest', side_effect=CatalogError('TEST_COPY_FAILURE')):
+        with patch('yunxia.latest.update_latest', side_effect=CatalogError('TEST_COPY_FAILURE')):
             code, result = command('publish', '--candidate', '1.0.0-rc.1', '--version', '1.0.0',
                                    '--destination', str(Path(self.temp.name) / 'delivery'), '--input', str(decision))
         self.assertEqual((code, result['error']), (2, 'LATEST_SYNC_REQUIRED'))
@@ -109,7 +109,7 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(record.read_bytes(), completed)
         withdrawal = {'date': '2026-11-22', 'confirmed_by': 'Fixture', 'reason': 'Test only'}
         decision.write_text(json.dumps(withdrawal))
-        with patch('yunxia.publication.sync_latest', side_effect=OSError('Unavailable destination')):
+        with patch('yunxia.latest.update_latest', side_effect=OSError('Unavailable destination')):
             code, result = command('withdraw', '--version', '1.0.0', '--input', str(decision))
         self.assertEqual((code, result['error']), (2, 'LATEST_SYNC_REQUIRED'))
         self.assertEqual(result['withdrawn'], copied['latest'])

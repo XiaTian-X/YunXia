@@ -5,7 +5,7 @@ from pathlib import Path
 import os
 import shutil
 import tempfile
-from ..catalog import Catalog, reference, validate_reference, validate_review_record, validate_review_dependencies, validate_committed_review_files, require_repository
+from ..catalog import Catalog, reference, validate_reference, validate_review_record, validate_review_dependencies, validate_committed_review_files, validate_text, require_repository
 from .. import calendar_policy, calendar_versions, gitstore
 from ..common import CatalogError, read_json, safe_path, segment, sha256, json_bytes as encoded, atomic_write, atomic_create, canonical_sha256, parse_json, exclusive_guard
 
@@ -111,7 +111,8 @@ def source_snapshot(root, aid):
         Catalog(root).resolve(m['base'])
     p = folder(root, aid)
     files = {}
-    names = ['text.txt', 'README.md', 'design.md', 'review.md', 'adoption.md']
+    required_texts = ('text.txt', 'README.md', 'design.md', 'review.md', 'adoption.md')
+    names = list(required_texts)
     if safe_path(p, 'cases.json').exists():
         names.append('cases.json')
     templates = safe_path(p, 'templates')
@@ -127,9 +128,15 @@ def source_snapshot(root, aid):
                 names.append(rel)
     for name in names:
         f = safe_path(p, name)
-        if not f.is_file() or not f.read_bytes().strip():
+        if not f.is_file():
             raise CatalogError('WORKING_DOCUMENT_MISSING', [str(f)])
-        files[name] = sha256(f.read_bytes())
+        content = f.read_bytes()
+        if not content.strip():
+            raise CatalogError('WORKING_DOCUMENT_MISSING', [str(f)])
+        if name in required_texts:
+            code = 'CATALOG_TEXT_INVALID' if name == 'text.txt' else 'WORKING_DOCUMENT_INVALID'
+            validate_text(content, code=code, paths=[str(f)])
+        files[name] = sha256(content)
     agreement = {k: m[k] for k in ('agreement_id', 'name', 'kind', 'purpose', 'target_version')}
     if m['base'] is not None:
         agreement['base'] = m['base']
@@ -147,11 +154,11 @@ def source_snapshot(root, aid):
 
 def create(root, aid, name, purpose, body, target, kind='license'):
     valid_id(aid)
-    calendar = calendar_policy.enabled(root)
+    calendar = require_repository(root, check_history=True).get('versioning') == calendar_policy.POLICY
     target = _target_version(target, calendar)
     if not all(isinstance(x, str) and x.strip() for x in (name, purpose, kind)) or not body.strip():
         raise CatalogError('AGREEMENT_INPUT_REQUIRED')
-    body.decode('utf-8')
+    validate_text(body)
     p = folder(root, aid)
     if p.exists(): raise CatalogError('AGREEMENT_EXISTS')
     if calendar:
@@ -487,23 +494,26 @@ def verify_publication(root, aid, version, backend=None):
 
 
 def withdraw(root, aid, version, decision):
-    from ..publication import sync_after_decision
+    from ..publication import _delivery_guard, retained_withdrawal, sync_after_decision
     if not isinstance(decision,dict) or set(decision) != {'date','reason','confirmed_by'} or not all(isinstance(x,str) and x.strip() for x in decision.values()):
         raise CatalogError('WITHDRAWAL_FORMAT')
     date.fromisoformat(decision['date'])
-    entry = Catalog(root).select(aid,version)
-    if entry['status'] != 'released': raise CatalogError('WITHDRAWAL_REQUIRES_RELEASE')
-    path = record_path(root,aid,version)
-    record = read_json(path)
-    if record.get('withdrawal') is not None and record['withdrawal'] != decision:
-        raise CatalogError('WITHDRAWAL_ALREADY_RECORDED')
-    record['withdrawal'] = decision
-    m=metadata(root,aid)
-    if m['recommended'] == reference(record):
-        m['recommended']=None
-        write(folder(root,aid)/'agreement.json',encoded(m))
-    write(path,encoded(record))
-    return sync_after_decision(root, aid, {'withdrawn':reference(record),'existing_adoptions_changed':False})
+    with _delivery_guard(root, aid):
+        entry = Catalog(root).select(aid,version)
+        if entry['status'] != 'released': raise CatalogError('WITHDRAWAL_REQUIRES_RELEASE')
+        path = record_path(root,aid,version)
+        record = read_json(path)
+        previous = retained_withdrawal(root, entry)
+        if previous is not None and previous != decision:
+            raise CatalogError('WITHDRAWAL_ALREADY_RECORDED')
+        m = metadata(root,aid)
+        if m['recommended'] == reference(record):
+            m['recommended'] = None
+            write(folder(root,aid)/'agreement.json',encoded(m))
+        if record.get('withdrawal') is None:
+            record['withdrawal'] = decision
+            write(path,encoded(record))
+        return sync_after_decision(root, aid, {'withdrawn':reference(record),'existing_adoptions_changed':False})
 
 
 def revise(root, aid, base, target):
@@ -535,16 +545,21 @@ def rename(root, aid, name, reason):
 
 
 def recommend(root, aid, version, reason):
+    from ..publication import _delivery_guard, retained_withdrawal
     if not isinstance(reason,str) or not reason.strip(): raise CatalogError('RECOMMENDATION_REASON_REQUIRED')
-    m=metadata(root,aid)
-    if version is not None and m['maintenance']=='retired':raise CatalogError('MAINTENANCE_INACTIVE')
-    ref=None if version is None else reference(Catalog(root).select(aid,version))
-    if ref:
-        entry = Catalog(root).resolve(ref)
-        if entry['status'] != 'released' or entry.get('withdrawal') is not None:
-            raise CatalogError('RECOMMENDATION_REQUIRES_RELEASE')
-    m['recommended']=ref; m['recommendation_reason']=reason
-    write(folder(root,aid)/'agreement.json',encoded(m))
+    with _delivery_guard(root, aid):
+        m = metadata(root,aid)
+        ref = None
+        if version is not None:
+            if m['maintenance'] == 'retired':
+                raise CatalogError('MAINTENANCE_INACTIVE')
+            entry = Catalog(root).select(aid, version)
+            if entry['status'] != 'released' or retained_withdrawal(root, entry) is not None:
+                raise CatalogError('RECOMMENDATION_REQUIRES_RELEASE')
+            ref = reference(entry)
+        m['recommended'] = ref
+        m['recommendation_reason'] = reason
+        write(folder(root,aid)/'agreement.json',encoded(m))
     return {'recommended':ref,'existing_project_adoptions_changed':False}
 
 

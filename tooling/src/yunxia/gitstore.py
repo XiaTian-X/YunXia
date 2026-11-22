@@ -9,10 +9,15 @@ OID = re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})\Z')
 MAX_BLOB = 64 * 1024 * 1024
 
 
-def run(root, args, check=True):
+def run(root, args, check=True, *, config=None):
     env = {k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
     env.update(GIT_NO_REPLACE_OBJECTS='1', GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
                GIT_TERMINAL_PROMPT='0', GIT_NO_LAZY_FETCH='1', GIT_GRAFT_FILE=os.devnull)
+    if config:
+        env['GIT_CONFIG_COUNT'] = str(len(config))
+        for i, (key, value) in enumerate(config.items()):
+            env[f'GIT_CONFIG_KEY_{i}'] = key
+            env[f'GIT_CONFIG_VALUE_{i}'] = value
     result = subprocess.run(['git','--no-replace-objects','--literal-pathspecs','-C',str(root),*args],
                             capture_output=True, env=env)
     if check and result.returncode:
@@ -26,7 +31,7 @@ def require_root(root):
     if not root.is_dir() or root.is_symlink():
         raise CatalogError('GIT_REPOSITORY_ROOT_REQUIRED', [str(root)])
     result = run(root, ['rev-parse', '--show-toplevel'], False)
-    if result.returncode or Path(result.stdout.decode().strip()).resolve() != root.resolve():
+    if result.returncode or Path(os.fsdecode(result.stdout.removesuffix(b'\n'))).resolve() != root.resolve():
         raise CatalogError('GIT_REPOSITORY_ROOT_REQUIRED', [str(root)])
     return root
 

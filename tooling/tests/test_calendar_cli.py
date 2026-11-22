@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 from datetime import datetime, timezone
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -12,7 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from yunxia import cli
-from support import copy_catalog, git_commit
+from support import approve, copy_catalog, git_commit
 
 
 class CalendarCLI(unittest.TestCase):
@@ -106,3 +107,31 @@ class CalendarCLI(unittest.TestCase):
             with self.subTest(target=target):
                 path.write_text(json.dumps(dict(metadata, target_version=target)))
                 self.assertEqual(self.invoke("check", expect=2)["error"], "INVALID_CALENDAR_VERSION")
+
+    def test_utf8_notes_markdown_and_json_output_under_an_ascii_locale(self):
+        self.root = self.root.rename(self.sandbox / "中文协议")
+        self.activate()
+        aid = "yunxia-license"
+        name = "协议测试"
+        self.invoke("agreement", "rename", "--id", aid, "--name", name, "--reason", "Fixture only")
+        (self.root / "README.md").write_text("# 中文资料\n", encoding="utf-8")
+        approve(self.root, aid)
+        tool = Path(__file__).resolve().parents[1] / "yunxia.py"
+        env = dict(os.environ, LC_ALL="C", PYTHONCOERCECLOCALE="0", PYTHONIOENCODING="ascii")
+
+        def run(command, *args, expect=0):
+            process = subprocess.run([sys.executable, "-B", "-X", "utf8=0", str(tool), command,
+                                      "--repository", str(self.root), *args], env=env, capture_output=True)
+            self.assertEqual(process.returncode, expect, process.stdout + process.stderr)
+            return json.loads(process.stdout.decode("ascii"))
+
+        notes = self.sandbox / "notes.md"
+        notes.write_text("中文版本说明\n", encoding="utf-8")
+        frozen = run("agreement", "freeze", "--id", aid, "--notes", str(notes))
+        record = json.loads(Path(frozen["registry"]).read_bytes())
+        self.assertEqual(record["notes"], notes.read_text(encoding="utf-8"))
+        self.assertEqual(run("agreement", "inspect", "--id", aid)["agreement"]["name"], name)
+        self.assertTrue(run("check")["valid"])
+        (self.root / "README.md").write_bytes(b"\xff")
+        self.assertIn({"code": "INVALID_MARKDOWN_ENCODING", "path": "README.md"},
+                      run("check", expect=2)["errors"])

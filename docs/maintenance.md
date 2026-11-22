@@ -63,6 +63,8 @@ python3 -B tooling/yunxia.py check --repository "$yunxia_protocol"
 
 对采用日期版本规范的协议仓，先运行 `repository enable-calendar --id <仓库ID>` 并提交生成的 `repository.json`。工具会核对既有固定记录和仓库身份，再启用 `calendar-shanghai-v1`。已固定的历史版本继续按原名与摘要解析。未启用该策略的仓库继续使用各自原有的版本标识。下文其他章节的 `1.0.0` 等示例适用于自选版本的仓库。
 
+若升级检查报告 `CALENDAR_UPGRADE_PENDING_VERSION`，按报错列出的标签和登记路径，用原编号与原输入恢复中断的操作，提交相应登记，再启用日期规则。
+
 在日期仓使用 `create` 或 `revise` 时可省略 `--version`，把正式目标留到发布时确定；若已安排具体日期，也可传入纯日期目标。先提交待固定的协议材料，再按实际维护阶段运行对应命令。下列命令是三个独立操作的示例，普通草案无需先获审阅批准，冻结候选与正式发布仍各自要求有效决定。
 
 ```bash
@@ -283,6 +285,8 @@ python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" withdraw 
 ```
 
 撤回保留原版本和发布证据，停止推荐；不能删除正文来表达撤回，也不自动改变既有项目的采用记录或推定其法律效果。
+
+日期版本在关联工作树中共用同一份撤回决定。若 `sync-latest` 报告 `LATEST_WITHDRAWAL_NOT_IN_CHECKOUT`，先将已有撤回登记合入当前工作树，或按相同日期、主体和理由补记，再核对 `latest/`。
 
 状态调整完成后，用带协议仓库路径的 `inspect` 和协议检查核对当前状态、推荐及保留的引用。`project catalog` 反映来源锁或安装包快照，只有显式更新来源后才包含新的维护状态；不能拿旧快照判定本次修改未生效。不要把停止维护与撤回分发混为同一个决定。
 

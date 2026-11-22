@@ -3,6 +3,7 @@ from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -102,6 +103,50 @@ class CalendarPublications(unittest.TestCase):
     def record(self, version):
         return json.loads((self.root / 'registry/fixture' / (version + '.json')).read_bytes())
 
+    def freeze_guide_as_older_tool(self):
+        guide = self.root / 'agreements/fixture/adoption.md'
+        guide.write_bytes('采用示例'.encode('gb18030'))
+        # Prior tools froze this file by digest without decoding its contents.
+        with patch.object(life, 'validate_text'):
+            approve(self.root, 'fixture')
+            self.candidate = self.freeze('Historical candidate with an unreadable guide')
+        guide.write_text('Corrected guide for the next candidate.\n', encoding='utf-8')
+        git_commit(self.root)
+
+    def test_old_guide_blocks_new_intent_and_local_delivery_but_allows_receipt_recovery(self):
+        self.freeze_guide_as_older_tool()
+        for github in (False, True):
+            with self.subTest(github=github), self.assertRaisesRegex(CatalogError, 'PUBLICATION_GUIDE_INVALID'):
+                self.prepare(github=github)
+        self.assertIsNone(gitstore.tag_commit(self.root, 'fixture/v2026.11.22'))
+        with patch.object(publication, '_check_delivery_guide'):
+            self.prepare()
+        with self.assertRaisesRegex(CatalogError, 'PUBLICATION_GUIDE_INVALID'):
+            self.publish()
+        self.assertFalse(self.target.exists())
+        with patch.object(publication, '_check_delivery_guide'), \
+                patch.object(publication, '_complete', side_effect=CatalogError('INTERRUPTED')):
+            with self.assertRaisesRegex(CatalogError, 'INTERRUPTED'):
+                self.publish()
+        self.assertEqual(self.publish()['released']['version'], '2026.11.22')
+        self.assertEqual((self.target / 'adoption.md').read_bytes(), '采用示例'.encode('gb18030'))
+
+    def test_old_guide_blocks_first_github_publication_but_allows_verifying_public_release(self):
+        self.freeze_guide_as_older_tool()
+        with patch.object(publication, '_check_delivery_guide'):
+            self.prepare(github=True)
+        self.push()
+        with self.assertRaisesRegex(CatalogError, 'PUBLICATION_GUIDE_INVALID'):
+            self.github()
+        self.assertIsNone(self.backend.current)
+        self.assertNotIn('fixture/v2026.11.22', self.backend.tags)
+        with patch.object(publication, '_check_delivery_guide'), \
+                patch.object(self.backend, 'download_public', side_effect=CatalogError('OFFLINE')):
+            with self.assertRaisesRegex(CatalogError, 'OFFLINE'):
+                self.github()
+        self.assertEqual(self.github()['released']['version'], '2026.11.22')
+        self.assertEqual(self.backend.published, 1)
+
     def test_candidate_date_is_independent_and_daily_formal_number_stays_occupied(self):
         self.clock = datetime.fromisoformat('2026-11-23T16:00:00+00:00')
         result = self.publish()
@@ -117,6 +162,39 @@ class CalendarPublications(unittest.TestCase):
         with self.assertRaisesRegex(CatalogError, 'PUBLICATION_INTENT_CONFLICT'):
             self.publish()
         self.assertFalse((self.root/'agreements/fixture/latest').exists())
+
+    def test_linked_checkouts_reuse_one_withdrawal_and_can_merge(self):
+        version = self.publish()['released']['version']
+        git_commit(self.root, 'Fictional completion')
+        peer = self.root.parent / 'peer-withdraw'
+        gitstore.run(self.root, ['worktree', 'add', '-q', '-b', 'peer-withdraw', str(peer), 'HEAD'])
+        decision = {'date': '2026-11-22', 'confirmed_by': 'Fixture', 'reason': 'Withdraw fixture'}
+        record = peer / 'registry' / 'fixture' / (version + '.json')
+        original = record.read_bytes()
+        with publication._delivery_guard(self.root, 'fixture'):
+            with self.assertRaisesRegex(CatalogError, 'MAINTENANCE_LOCKED'):
+                life.withdraw(peer, 'fixture', version, decision)
+        life.withdraw(self.root, 'fixture', version, decision)
+        first = git_commit(self.root, 'Withdraw fixture')
+        metadata = peer / 'agreements/fixture/agreement.json'
+        original_metadata = metadata.read_bytes()
+        with self.assertRaisesRegex(CatalogError, 'RECOMMENDATION_REQUIRES_RELEASE'):
+            life.recommend(peer, 'fixture', version, 'Stale branch recommendation')
+        self.assertEqual(metadata.read_bytes(), original_metadata)
+        with self.assertRaisesRegex(CatalogError, 'WITHDRAWAL_ALREADY_RECORDED'):
+            life.withdraw(peer, 'fixture', version, dict(decision, reason='Conflicting decision'))
+        self.assertEqual(record.read_bytes(), original)
+        mirror = peer / 'agreements/fixture/latest'
+        mirror.rename(self.root.parent / 'removed-fixture-mirror')
+        with self.assertRaisesRegex(CatalogError, 'LATEST_WITHDRAWAL_NOT_IN_CHECKOUT'):
+            publication.sync_latest(peer, 'fixture')
+        self.assertFalse(mirror.exists())
+        self.assertIsNone(life.withdraw(peer, 'fixture', version, decision)['latest'])
+        self.assertEqual(record.read_bytes(), (self.root / record.relative_to(peer)).read_bytes())
+        git_commit(peer, 'Apply the same fixture decision')
+        gitstore.run(peer, ['merge', '--no-edit', first])
+        self.assertEqual(Catalog(peer).select('fixture', version)['withdrawal'], decision)
+        self.assertFalse((peer / 'agreements/fixture/latest').exists())
 
     def test_unexecuted_previous_day_intent_not_published_or_renumbered(self):
         self.prepare()
@@ -198,6 +276,76 @@ class CalendarPublications(unittest.TestCase):
         self.publish()
         self.assertFalse(prior.exists())
         self.assertFalse(witness.exists())
+
+    def test_partial_legacy_witness_survives_peer_completion_and_another_interruption(self):
+        self.prepare()
+        git_commit(self.root, 'Prepared for partial witness recovery')
+        peer = self.root.parent / 'peer'
+        gitstore.run(self.root, ['worktree', 'add', '--detach', str(peer), 'HEAD'])
+        with patch.object(publication, '_complete', side_effect=CatalogError('PUBLICATION_RECOVERY_REQUIRED')):
+            with self.assertRaisesRegex(CatalogError, 'PUBLICATION_RECOVERY_REQUIRED'):
+                self.publish()
+        witness, = (self.root/'.git').glob('.yunxia-delivery-*.json')
+        old = self.root / witness.name
+        bounds = json.loads(witness.read_bytes())
+        del bounds['after']
+        old.write_bytes(json_bytes(bounds))
+        witness.unlink()  # Simulate 0.7.0 stopping after rename but before observing its completion.
+        inode = self.target.stat().st_ino
+        self.clock = datetime.fromisoformat('2026-11-22T15:59:30+00:00')
+        peer_args = (peer, 'fixture', self.candidate, None, self.target, self.decision)
+        with patch.object(publication, '_complete', side_effect=CatalogError('PUBLICATION_RECOVERY_REQUIRED')):
+            with self.assertRaisesRegex(CatalogError, 'PUBLICATION_RECOVERY_REQUIRED'):
+                life.publish(*peer_args)
+        complete = json.loads(witness.read_bytes())
+        self.assertEqual(complete['before'], bounds['before'])
+        self.assertIn('after', complete)
+        self.assertNotIn('after', json.loads(old.read_bytes()))
+
+        self.clock = datetime.fromisoformat('2026-11-23T01:00:00+00:00')
+        recovered = life.publish(*peer_args)
+        self.assertEqual(recovered['released']['version'], '2026.11.22')
+        self.assertFalse(witness.exists())
+        self.assertTrue(old.exists())
+        self.assertEqual(self.publish()['delivered_at'], recovered['delivered_at'])
+        self.assertFalse(old.exists())
+        self.assertEqual(self.target.stat().st_ino, inode)
+        rel = 'registry/fixture/2026.11.22.json'
+        self.assertEqual((self.root/rel).read_bytes(), (peer/rel).read_bytes())
+
+    def test_disagreeing_legacy_and_shared_observations_are_preserved(self):
+        with patch.object(publication, '_complete', side_effect=CatalogError('PUBLICATION_RECOVERY_REQUIRED')):
+            with self.assertRaisesRegex(CatalogError, 'PUBLICATION_RECOVERY_REQUIRED'):
+                self.publish()
+        witness, = (self.root/'.git').glob('.yunxia-delivery-*.json')
+        shared = witness.read_bytes()
+        original = json.loads(shared)
+        previous = self.root / witness.name
+        for key in ('before', 'after'):
+            with self.subTest(field=key):
+                conflicting = json_bytes(dict(original, **{key: '2026-11-22T15:57:59+00:00'}))
+                previous.write_bytes(conflicting)
+                with self.assertRaisesRegex(CatalogError, 'PUBLICATION_TIME_UNCERTAIN'):
+                    self.publish()
+                self.assertEqual(previous.read_bytes(), conflicting)
+                self.assertEqual(witness.read_bytes(), shared)
+                self.assertEqual(self.record('2026.11.22')['status'], 'prepared')
+
+    def test_earlier_legacy_observation_resolves_an_inconclusive_cross_day_bound(self):
+        with patch.object(publication, '_complete', side_effect=CatalogError('PUBLICATION_RECOVERY_REQUIRED')):
+            with self.assertRaisesRegex(CatalogError, 'PUBLICATION_RECOVERY_REQUIRED'):
+                self.publish()
+        witness, = (self.root/'.git').glob('.yunxia-delivery-*.json')
+        first_observation = json.loads(witness.read_bytes())
+        self.clock = datetime.fromisoformat('2026-11-23T01:00:00+00:00')
+        witness.write_bytes(json_bytes(dict(first_observation, after=self.clock.isoformat())))
+        with self.assertRaisesRegex(CatalogError, 'PUBLICATION_TIME_UNCERTAIN'):
+            self.publish()
+        # An old checkout retained its observation of the same rename before midnight.
+        (self.root / witness.name).write_bytes(json_bytes(first_observation))
+        result = self.publish()
+        self.assertEqual(result['released']['version'], '2026.11.22')
+        self.assertEqual(datetime.fromisoformat(result['delivered_at']), datetime.fromisoformat(first_observation['after']))
 
     def test_concurrent_publication_keeps_one_github_receipt_after_worktree_removed(self):
         self.prepare(github=True)
@@ -427,23 +575,29 @@ class CalendarPublications(unittest.TestCase):
         with patch.object(api, 'verify_source'), patch.object(api, 'api', return_value=None):
             with self.assertRaisesRegex(CatalogError, 'PUBLICATION_ORIGIN_MISMATCH'):
                 api.ensure_annotated_tag(self.root, tag, commit, create=True)
-        gitstore.run(self.root, ['config','--unset-all','remote.origin.pushurl'])
-        native = gitstore.run
+        destination = 'https://fixture-user:fixture-only@github.com/fixture/repository.git'
+        gitstore.run(self.root, ['remote','set-url','--push','origin',destination])
+        native = subprocess.run
         pushes = []
-        def mock_git(root, args, check=True):
+        def mock_git(args, **options):
             if 'push' in args:
-                pushes.append(args)
+                pushes.append((args, options['env']))
                 return subprocess.CompletedProcess(args, 1)  # response lost, ref exists remotely
-            return native(root, args, check)
-        with patch.object(api, 'verify_source'), patch.object(api, 'api', side_effect=[None, remote]), patch.object(gitstore, 'run', side_effect=mock_git):
+            return native(args, **options)
+        with patch.object(api, 'verify_source'), patch.object(api, 'api', side_effect=[None, remote]), patch.object(subprocess, 'run', side_effect=mock_git):
             api.ensure_annotated_tag(self.root, tag, commit, create=True)
         self.assertEqual(len(pushes), 1)
-        self.assertEqual(pushes[0][-2:], ['origin',oid+':'+ref])
+        args, env = pushes[0]
+        self.assertNotIn('fixture-only', ' '.join(args))
+        self.assertEqual(args[-1], oid+':'+ref)
+        self.assertNotEqual(args[-2], 'origin')
+        self.assertEqual(env['GIT_CONFIG_KEY_0'], f'url.{destination}.pushInsteadOf')
+        self.assertEqual(env['GIT_CONFIG_VALUE_0'], args[-2])
         with patch.object(api, 'api', return_value={'ref':ref,'object':{'type':'commit','sha':commit}}):
             with self.assertRaisesRegex(CatalogError, 'PUBLICATION_TAG_CONFLICT'):
                 api.ensure_annotated_tag(self.root, tag, commit, create=False)
 
-    def test_transport_pushes_the_object_verified_before_a_local_tag_change(self):
+    def test_transport_binds_the_verified_object_and_push_destination(self):
         self.prepare()
         tag = 'fixture/v2026.11.22'
         ref = 'refs/tags/' + tag
@@ -453,23 +607,41 @@ class CalendarPublications(unittest.TestCase):
         gitstore.ensure_tag(self.root, 'fixture/vother', commit)
         replacement = git(self.root, ['rev-parse', 'refs/tags/fixture/vother']).stdout.strip().decode()
         receiver = self.root.parent / 'tag-receiver.git'
+        unrelated = self.root.parent / 'other.git'
         subprocess.run(['git', 'init', '-q', '--bare', str(receiver)], check=True)
+        subprocess.run(['git', 'init', '-q', '--bare', str(unrelated)], check=True)
+        destination = 'git@github.com:fixture/repository.git'
+        git(self.root, ['remote', 'set-url', '--push', 'origin', destination])
+        # A local SSH fixture serves only the originally authorized GitHub path.
+        ssh = self.root.parent / 'fixture-ssh'
+        ssh.write_text(
+            '#!/usr/bin/env python3\n'
+            'import os, shlex, sys\n'
+            'from pathlib import Path\n'
+            'if sys.argv[-2] != "git@github.com" or shlex.split(sys.argv[-1]) != ["git-receive-pack", "fixture/repository.git"]:\n'
+            '    raise SystemExit(1)\n'
+            'os.execvp("git", ["git", "receive-pack", str(Path(__file__).with_name("tag-receiver.git"))])\n'
+        )
+        ssh.chmod(0o700)
+        git(self.root, ['config', 'core.sshCommand', shlex.quote(str(ssh))])
+        git(self.root, ['config', 'ssh.variant', 'ssh'])
 
         def read_remote(*args, **kwargs):
             result = git(receiver, ['rev-parse', '--verify', ref], False)
             if result.returncode == 0:
                 return {'ref': ref, 'object': {'type': 'tag', 'sha': result.stdout.strip().decode()}}
 
-        def local_transport(root, args, check=True):
-            if 'push' not in args:
-                return git(root, args, check)
-            # Another process updates the tag after preflight. Send the real
-            # refspec to a local bare repository without contacting GitHub.
-            git(root, ['update-ref', ref, replacement, expected])
-            return git(root, [*args[:-2], str(receiver), args[-1]], check)
+        def local_transport(root, args, check=True, **kwargs):
+            if 'push' in args:
+                git(root, ['update-ref', ref, replacement, expected])
+                git(root, ['remote', 'set-url', '--push', 'origin', str(unrelated)])
+                git(root, ['config', f'url.{unrelated}.pushInsteadOf', destination])
+            return git(root, args, check, **kwargs)
 
         api = GitHub('fixture/repository')
         with patch.object(api, 'verify_source'), patch.object(api, 'api', side_effect=read_remote), \
                 patch.object(gitstore, 'run', side_effect=local_transport):
             api.ensure_annotated_tag(self.root, tag, commit, create=True)
         self.assertEqual(read_remote()['object']['sha'], expected)
+        self.assertEqual(git(receiver, ['for-each-ref', '--format=%(refname)']).stdout.decode().splitlines(), [ref])
+        self.assertEqual(git(unrelated, ['for-each-ref']).stdout, b'')
