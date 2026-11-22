@@ -1,23 +1,65 @@
 """Read-only validation for distinct tool and protocol repositories."""
+import os
+from pathlib import Path
 import re
 import subprocess
 import sys
 from urllib.parse import unquote
 from .catalog import Catalog
 from .common import CatalogError, read_json
-from .lifecycle import inspect
-from . import gitstore
+from .lifecycle import inspect, tree_matches
+from . import gitstore, publication
+
+
+def _check_latest(root, catalog, aid, transaction_paths):
+    rel = 'agreements/' + aid + '/latest'
+    path = root / rel
+    try:
+        _, files = publication.expected_latest(catalog, aid)
+    except CatalogError as exc:
+        return {'code': exc.code, 'paths': exc.paths, 'path': rel}
+    try:
+        if files is None:
+            matches = not path.is_symlink() and not path.exists()
+        else:
+            matches = tree_matches(path, files)
+    except (CatalogError, OSError):
+        matches = False
+    if not matches or any(p.is_symlink() or p.exists() for p in transaction_paths):
+        return {'code': 'LATEST_SYNC_REQUIRED', 'path': rel,
+                'retry': {'action': 'sync-latest', 'agreement_id': aid}}
+
+
+def _document_paths(base, excluded):
+    """Skip private transaction trees before enumerating any of their contents."""
+    for directory, children, files in os.walk(base):
+        parent = Path(directory)
+        children[:] = [name for name in children if name not in ('__pycache__', '.DS_Store')
+                       and parent/name not in excluded]
+        for name in children + files:
+            path = parent/name
+            if name not in ('__pycache__', '.DS_Store') and path not in excluded:
+                yield path
 
 
 def check(root, run_tests=False, *, scope='tool'):
     gitstore.require_root(root)
     errors=[];links=0;agreements=[]
+    excluded_latest_paths = set()
     if scope == 'protocol':
         catalog=Catalog(root)
         for rel, metadata in catalog.agreements.items():
             result=inspect(root,metadata['agreement_id'])
             agreements.append({'id':metadata['agreement_id'],'stage':result['agreement']['stage'],
                                'review_current_and_approved':result['review_current_and_approved']})
+            aid = metadata['agreement_id']
+            folder = root/'agreements'/aid
+            transaction_paths = (folder/'.yunxia-latest-transaction.json', folder/'.yunxia-latest-previous')
+            excluded_latest_paths.update(transaction_paths)
+            latest_error = _check_latest(root, catalog, aid, transaction_paths)
+            if latest_error:
+                errors.append(latest_error)
+                excluded_latest_paths.add(root / latest_error['path'])
         directories=('docs','agreements','registry','provenance')
         root_files=('README.md','AGENTS.md','repository.json','toolchain.lock.json')
         lock=root/'toolchain.lock.json'
@@ -55,8 +97,7 @@ def check(root, run_tests=False, *, scope='tool'):
         if base.is_symlink():
             errors.append({'code':'SOURCE_SYMLINK','path':directory})
             continue
-        for p in base.rglob('*'):
-            if '__pycache__' in p.parts or p.name=='.DS_Store':continue
+        for p in _document_paths(base, excluded_latest_paths):
             if p.is_symlink():errors.append({'code':'SOURCE_SYMLINK','path':str(p.relative_to(root))});continue
             if p.is_file():paths.append(p)
     for p in paths:

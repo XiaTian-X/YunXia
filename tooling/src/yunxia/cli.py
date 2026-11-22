@@ -94,7 +94,7 @@ def main(argv=None):
             result={'support_registered':ref,'adapter':'scope-license-v1','testing_required':True}
         else:
             p=argparse.ArgumentParser(prog='yunxia agreement')
-            p.add_argument('action',choices=['create','inspect','review','freeze','publish','revise','rename','recommend','retire','maintain','withdraw','verify-publication'])
+            p.add_argument('action',choices=['create','inspect','review','freeze','publish','revise','rename','recommend','retire','maintain','withdraw','verify-publication','sync-latest'])
             p.add_argument('--id',required=True);p.add_argument('--name');p.add_argument('--purpose');p.add_argument('--kind',default='license')
             p.add_argument('--text',type=Path);p.add_argument('--version');p.add_argument('--input',type=Path);p.add_argument('--notes',type=Path)
             p.add_argument('--candidate');p.add_argument('--base');p.add_argument('--destination',type=Path);p.add_argument('--reason')
@@ -123,6 +123,9 @@ def main(argv=None):
                     if a.github:return life.publish_github(root,a.id,a.candidate,a.version,a.github,decision)
                     return life.publish(root,a.id,a.candidate,a.version,a.destination,decision)
                 if a.action=='verify-publication':return life.verify_publication(root,a.id,a.version)
+                if a.action=='sync-latest':
+                    from .publication import sync_latest
+                    return sync_latest(root, a.id)
                 if a.action=='withdraw':
                     if a.input is None:raise CatalogError('WITHDRAWAL_FORMAT')
                     return life.withdraw(root,a.id,a.version,read_json(a.input))
@@ -134,7 +137,7 @@ def main(argv=None):
             else:
                 with life.locked(root):result=run()
         print(json.dumps(result,ensure_ascii=False,indent=2))
-        return 2 if result.get('valid') is False else 0
+        return 2 if result.get('valid') is False or 'error' in result else 0
     except CatalogError as e:
         print(json.dumps({'error':e.code,'paths':e.paths},ensure_ascii=False));return 2
     except (OSError,ValueError,TypeError):

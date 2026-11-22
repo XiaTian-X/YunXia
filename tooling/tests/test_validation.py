@@ -1,5 +1,6 @@
 """Repository checks never traverse document links into external file contents."""
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'tooling/src'))
 from yunxia.validation import check
-from support import copy_tool
+from support import add_protocol, copy_tool
 
 
 class CheckIsolation(unittest.TestCase):
@@ -56,6 +57,62 @@ class CheckIsolation(unittest.TestCase):
         result=check(self.root)
         self.assertFalse(result['valid'])
         self.assertIn({'code':'NESTED_REPOSITORY_NOT_IGNORED','path':'repositories/'},result['errors'])
+
+    def assert_latest_error(self, root, aid):
+        result = check(root, scope='protocol')
+        self.assertFalse(result['valid'])
+        self.assertEqual(result['errors'], [{'code': 'LATEST_SYNC_REQUIRED', 'path': f'agreements/{aid}/latest',
+                                           'retry': {'action': 'sync-latest', 'agreement_id': aid}}])
+
+    def test_draft_only_latest_must_be_absent_even_if_empty_or_a_broken_link(self):
+        root = self.root/'repositories/Fixture-Agreements'
+        latest = root/'agreements/yunxia-license/latest'
+        self.assertTrue(check(root, scope='protocol')['valid'])
+        latest.mkdir()
+        self.assert_latest_error(root, 'yunxia-license')
+        latest.rmdir()
+        latest.symlink_to(self.outside/'missing')
+        self.assert_latest_error(root, 'yunxia-license')
+        self.assertTrue(latest.is_symlink())
+
+    def test_latest_must_exactly_match_completed_delivery_and_check_is_read_only(self):
+        root = self.root/'repositories/Fixture-Agreements'
+        # A real completed release dating from before the latest mirror was generated.
+        with patch('yunxia.publication.sync_after_decision', side_effect=lambda root, aid, result: result):
+            add_protocol(root, released=True)
+        latest = root/'agreements/fixture/latest'
+        delivery = root.parent/(root.name + '-delivery-fixture-1.0.0')
+        receipt_path = root/'registry/fixture/1.0.0.json'
+        receipt = receipt_path.read_bytes()
+        self.assert_latest_error(root, 'fixture')
+        self.assertFalse(latest.exists())
+        shutil.copytree(delivery, latest)
+        self.assertTrue(check(root, scope='protocol')['valid'])
+        journal = latest.parent/'.yunxia-latest-transaction.json'
+        journal.write_bytes(b'unfinished transaction')
+        self.assert_latest_error(root, 'fixture')
+        self.assertEqual(journal.read_bytes(), b'unfinished transaction')
+        journal.unlink()
+        previous = latest.parent/'.yunxia-latest-previous'
+        previous.mkdir()
+        (previous/'private.md').write_bytes(b'\xff')
+        self.assert_latest_error(root, 'fixture')
+        self.assertEqual((previous/'private.md').read_bytes(), b'\xff')
+        shutil.rmtree(previous)
+        extra = latest/'unrelated.md'
+        extra.write_bytes(b'\xff')
+        self.assert_latest_error(root, 'fixture')
+        self.assertEqual(extra.read_bytes(), b'\xff')
+        extra.unlink()
+        body = latest/'text.txt'
+        body.write_bytes(b'x' * body.stat().st_size)
+        self.assert_latest_error(root, 'fixture')
+        self.assertNotEqual(body.read_bytes(), (delivery/'text.txt').read_bytes())
+        body.unlink()
+        body.symlink_to(delivery/'text.txt')
+        self.assert_latest_error(root, 'fixture')
+        self.assertTrue(body.is_symlink())
+        self.assertEqual(receipt_path.read_bytes(), receipt)
 
 
 if __name__=='__main__':unittest.main()

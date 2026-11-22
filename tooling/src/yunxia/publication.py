@@ -98,7 +98,7 @@ def _receipt(record, assets, release_id, url):
             or (record['publication']['method']=='github-release' and (type(release_id) is not int or release_id<=0))
             or (record['publication']['method']=='verified-local-directory' and release_id is not None)):
         raise CatalogError('PUBLICATION_RECEIPT_INVALID')
-    return {'verified_at':datetime.now(timezone.utc).isoformat(timespec='seconds'),
+    return {'verified_at':datetime.now(timezone.utc).isoformat(timespec='microseconds'),
             'release_id':release_id,'url':url,'tag_commit':record['source']['commit'],'assets':assets}
 
 
@@ -118,6 +118,18 @@ def _complete(root, record, receipt):
     return final
 
 
+def sync_after_decision(root, aid, result):
+    """Report the recorded publication or withdrawal even if latest needs a retry."""
+    try:
+        return {**result, **sync_latest(root, aid)}
+    except CatalogError as exc:
+        cause = {'error': exc.code, 'paths': exc.paths}
+    except (OSError, KeyboardInterrupt) as exc:
+        cause = {'error': type(exc).__name__}
+    return {**result, 'error': 'LATEST_SYNC_REQUIRED', 'latest_sync_error': cause,
+            'retry': {'action': 'sync-latest', 'agreement_id': aid}}
+
+
 def publish_local(root, aid, candidate, version, destination, decision):
     from . import lifecycle as life
     record,files=prepare(root,aid,candidate,version,'verified-local-directory',str(destination),decision)
@@ -126,7 +138,9 @@ def publish_local(root, aid, candidate, version, destination, decision):
     if not target.exists():life.put_new_tree(target,files)
     if not life.tree_matches(target,files):raise CatalogError('PUBLICATION_DELIVERY_CHANGED',[str(target)])
     _complete(root,record,_receipt(record,record['publication']['assets'],None,str(target)))
-    return {'released':reference(record),'delivery_verified':True,'channel':str(target)}
+    return sync_after_decision(root, aid, {
+        'released': reference(record), 'delivery_verified': True, 'channel': str(target)
+    })
 
 
 def _remote_assets(backend, release, expected, allow_missing=False, *, public=False):
@@ -245,9 +259,11 @@ def publish_github(root, aid, candidate, version, repository, decision, backend=
     _remote_assets(backend,release,expected,public=True)
     receipt=_receipt(record,expected,release['id'],release.get('html_url',''))
     _complete(root,record,receipt)
-    return {'released':reference(record),'delivery_verified':True,'channel':repository,
-            'registry_sync_required':record['status']!='released',
-            'release_id':release['id'],'url':release.get('html_url','')}
+    return sync_after_decision(root, aid, {
+        'released': reference(record), 'delivery_verified': True, 'channel': repository,
+        'registry_sync_required': record['status'] != 'released',
+        'release_id': release['id'], 'url': release.get('html_url', '')
+    })
 
 
 def verify_publication(root, aid, version, backend=None):
@@ -275,3 +291,53 @@ def verify_publication(root, aid, version, backend=None):
     if backend.tag_commit(tag)!=record['source']['commit']:raise CatalogError('PUBLICATION_TAG_CONFLICT')
     _remote_assets(backend,release,pub['assets'],public=True)
     return {'publication_verified':True,'registry_sync_verified':True,'channel':pub['channel']}
+
+
+def _latest_entry(entries, aid):
+    """Resolve a protocol's most recently completed, non-withdrawn release."""
+    latest_at = None
+    newest = []
+    for entry in entries:
+        if entry['agreement_id'] != aid or entry['status'] != 'released' or entry.get('withdrawal'):
+            continue
+        try:
+            stamp = datetime.fromisoformat(entry['publication']['receipt']['verified_at'])
+            if stamp.tzinfo is None:
+                raise ValueError
+            stamp = stamp.astimezone(timezone.utc)
+        except (ValueError, OverflowError):
+            raise CatalogError('LATEST_RECEIPT_TIME_INVALID', [entry['_manifest']]) from None
+        if latest_at is None or stamp > latest_at:
+            latest_at, newest = stamp, [entry]
+        elif stamp == latest_at:
+            newest.append(entry)
+    if not newest:
+        return None
+    if len(newest) != 1:
+        raise CatalogError('LATEST_RELEASE_ORDER_AMBIGUOUS', sorted(e['_manifest'] for e in newest))
+    return newest[0]
+
+
+def expected_latest(catalog, aid):
+    entry = _latest_entry(catalog.entries, aid)
+    if entry is None:
+        return None, None
+    pub = entry['publication']
+    # Catalog has verified this release against its fixed candidate and receipt.
+    files = _files(entry, entry['version'], pub['builder'], pub['decision'])
+    if sha256(files['manifest.json']) != pub['manifest_sha256']:
+        raise CatalogError('PUBLICATION_MANIFEST_MISMATCH', [entry['_manifest']])
+    return reference(entry), files
+
+
+def sync_latest(root, aid):
+    from . import lifecycle as life
+    from .latest import update_latest
+    target = life.folder(root, aid) / 'latest'
+    catalog = Catalog(root)
+    if not any(m['agreement_id'] == aid for m in catalog.agreements.values()):
+        raise CatalogError('AGREEMENT_NOT_FOUND', [aid])
+    ref, files = expected_latest(catalog, aid)
+    known = {e['publication']['manifest_sha256'] for e in catalog.entries
+             if e['agreement_id'] == aid and e['status'] == 'released'}
+    return {'latest': ref, 'latest_updated': update_latest(target, files, known)}

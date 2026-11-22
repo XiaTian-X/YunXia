@@ -147,7 +147,7 @@ python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" publish -
 
 正式版本必须等于候选来源中已审阅的 `target_version`。工具先登记 `prepared` 发布意图，再向选定的仓库外目录交付、逐项核对文件并登记本地完成回执。目标已有不同内容时拒绝覆盖。中断后使用相同输入重试，复用一致的交付并补齐回执。
 
-完成后运行 `agreement --repository "$yunxia_protocol" verify-publication --id example-license --version 1.0.0` 核对实际目录，确认登记为 `status=released` 且 `publication.state=published`。从该目录打开 `adoption.md`，确认上面核对的材料和锚点在接收者使用的路径上可达。工具的文件摘要核验与这项链接检查分别记录结果。
+完成回执写入后，工具自动同步[最新正式版目录](#latest-directory)。完成后运行 `agreement --repository "$yunxia_protocol" verify-publication --id example-license --version 1.0.0` 核对实际目录，确认登记为 `status=released` 且 `publication.state=published`。从该目录打开 `adoption.md`，确认上面核对的材料和锚点在接收者使用的路径上可达。工具的文件摘要核验与这项链接检查分别记录结果。
 
 <a id="github-publication"></a>
 
@@ -161,7 +161,7 @@ python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" publish -
 # 推送本次依赖的候选标签；其他基线标签同样逐项推送
 git -C "$yunxia_protocol" push origin example-license/v1.0.0-rc.1
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" publish --id example-license --candidate 1.0.0-rc.1 --version 1.0.0 --github OWNER/REPO --input /private/publication.json
-# 核对完成回执后，提交并推送更新的registry
+# 核对完成回执和 agreements/<协议ID>/latest/ 副本后，按授权一起提交、推送
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" verify-publication --id example-license --version 1.0.0
 ```
 
@@ -171,9 +171,25 @@ python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" verify-pu
 
 跨Git和GitHub的操作不能作为单次原子事务。上传超时后，使用相同输入重试，工具会先查询实际远端结果；同名同摘要附件可以复用，同名不同内容必须报冲突，不覆盖。启用不可变发布时必须在公开前上传全部附件。Release已公开但本地回执尚未写入时，使用相同发布输入核验并补写；回执已经写入但尚未提交或推送时，先核对并提交、推送更新的登记，再运行 `verify-publication`。不能删除已公开结果来伪装回滚。
 
-完成交付时，按标签和附件名下载实际公开的 ZIP，例如 `gh release download example-license/v1.0.0 --repo OWNER/REPO --pattern 'example-license-1.0.0.zip' --dir "$release_check_dir"`，其中 `release_check_dir` 指向本次核验的临时目录。将 ZIP 解压到空目录，从解压出的 `adoption.md` 核对采用材料和锚点。登记应为 `status=released`、`publication.state=published`，完成回执已提交并推送，且 `verify-publication` 返回远端附件和登记同步核验通过。尚未满足的条件按实际阶段报告。
+GitHub 附件完成公开下载核验并写入回执后，工具自动同步[最新正式版目录](#latest-directory)。完成交付时，按标签和附件名下载实际公开的 ZIP，例如 `gh release download example-license/v1.0.0 --repo OWNER/REPO --pattern 'example-license-1.0.0.zip' --dir "$release_check_dir"`，其中 `release_check_dir` 指向本次核验的临时目录。将 ZIP 解压到空目录，从解压出的 `adoption.md` 核对采用材料和锚点。登记应为 `status=released`、`publication.state=published`，完成回执已提交并推送，且 `verify-publication` 返回远端附件和登记同步核验通过。尚未满足的条件按实际阶段报告。
 
 `publication.state=published` 记录历史交付事实，当前远端不可用另由核验结果报告，不能把已发布版本退回未发布。Release标题、说明、latest和预发布标记不是固定内容的唯一依据。主体版本、原始正文摘要、标签目标和登记的附件集合均须匹配。
+
+<a id="latest-directory"></a>
+
+## 最新正式版目录
+
+Agent 按已获授权的本地或 GitHub 流程执行正式发布。工具在成功核验交付并写入完成回执后，自动将正式包中解包后的五份文件原样写入协议仓的 `agreements/<协议ID>/latest/`。其中 `manifest.json` 标明正式版本及文件摘要。草案、候选和 `--prepare` 不生成或覆盖该目录。
+
+“最新”按同一协议未撤回的正式发布回执的完成时间判断。重试较早的发布会重新核对当前最新记录。撤回当前版本后恢复前一个仍可分发的正式版；全部撤回时移除经核验的旧副本。若旧回执的完成时间无法区分先后，工具报告歧义，保留已有内容。
+
+若正式发布或撤回已经登记，但复制未成功，命令以非零状态返回并保留已完成的事实。先检查报错与目录内容，处理意外文件或人工修改，然后从固定工具重试下面的命令。同步从固定来源和登记清单重建，不需要再次发布。只读 `check --repository` 可核对副本。
+
+```bash
+python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" sync-latest --id example-license
+```
+
+Agent 核对 `latest/` 与回执后，将该目录的新增、替换或删除连同对应登记纳入本阶段已授权的 Git 提交。是否推送依任务授权。既有项目继续使用其已确认的固定版本。
 
 <a id="revision"></a>
 <a id="更新推荐与维护状态"></a>
@@ -263,7 +279,7 @@ python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" withdraw 
 | 审阅完成 | 正文、完整审阅材料、实际决定及声明的依赖 | 提交后冻结候选 |
 | 候选冻结 | 候选登记和固定标签 | 核对候选与已有版本说明 |
 | 发布准备 | prepared 登记、候选、修订基线和协议元数据 | 提交推送并核对依赖标签后公开发布 |
-| 发布完成 | 实际下载核验后的完成回执 | 提交推送，再运行发布核验 |
+| 发布完成 | 已核验的完成回执及该协议的 `latest/` 副本 | 按授权一并提交、推送，再运行发布核验 |
 | Skill 接入 | 明确选择的协议目录提交、适配登记及测试 | 在工具仓库提交后构建和验收 |
 
 提交成功不等于推送成功，推送成功不等于协议已发布。失败时报告本地提交、实际远端状态及下一步，按原输入核验重试；不得强推改写历史或删除已公开结果伪装回滚。不创建操作前全仓备份、Git bundle 或长期安装副本。

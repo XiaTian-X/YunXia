@@ -1,4 +1,6 @@
 import copy
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -46,6 +48,73 @@ class Lifecycle(unittest.TestCase):
     def publish(self):
         self.freeze()
         return life.publish(self.root,'fixture','1.0.0-rc.1','1.0.0',Path(self.temp.name)/'delivery',self.decision())
+
+    def test_latest_follows_formal_publication_and_withdrawal(self):
+        first = self.publish()
+        self.assertEqual(first['latest'], first['released'])
+        latest = self.root / 'agreements/fixture/latest'
+        life.revise(self.root, 'fixture', '1.0.0', '2.0.0')
+        (self.root / 'agreements/fixture/text.txt').write_bytes(b'Second fixture version\n')
+        self.approve()
+        life.freeze(self.root, 'fixture', '2.0.0-rc.1', 'Second fixture version')
+        candidate = Catalog(self.root).select('fixture', '2.0.0-rc.1')
+        decision = dict(self.decision(), candidate_sha256=candidate['_package_sha256'])
+        delivery = Path(self.temp.name) / 'second-delivery'
+        life.prepare_publication(self.root, 'fixture', '2.0.0-rc.1', '2.0.0', delivery, decision)
+        self.assertEqual(json.loads((latest / 'manifest.json').read_bytes())['agreement'], first['released'])
+        second = life.publish(self.root, 'fixture', '2.0.0-rc.1', '2.0.0', delivery, decision)
+        self.assertEqual(second['latest'], second['released'])
+        self.assertEqual({p.name: p.read_bytes() for p in latest.iterdir()},
+                         {p.name: p.read_bytes() for p in delivery.iterdir()})
+        retry = life.publish(self.root, 'fixture', '1.0.0-rc.1', '1.0.0',
+                             Path(self.temp.name) / 'delivery', self.decision())
+        self.assertEqual(retry['latest'], second['released'])
+        self.assertFalse(retry['latest_updated'])
+        withdrawal = {'date': '2026-11-22', 'confirmed_by': 'Fixture', 'reason': 'Fictional test only'}
+        self.assertEqual(life.withdraw(self.root, 'fixture', '2.0.0', withdrawal)['latest'], first['released'])
+        self.assertEqual(json.loads((latest / 'manifest.json').read_bytes())['agreement'], first['released'])
+        self.assertIsNone(life.withdraw(self.root, 'fixture', '1.0.0', withdrawal)['latest'])
+        self.assertFalse(latest.exists())
+
+    def test_cli_recovers_copy_after_receipt_without_republishing(self):
+        from yunxia.cli import main
+        def command(action, *args):
+            stdout = io.StringIO()
+            with redirect_stdout(stdout):
+                code = main(['agreement', '--repository', str(self.root), action, '--id', 'fixture', *args])
+            return code, json.loads(stdout.getvalue())
+
+        self.freeze()
+        decision = Path(self.temp.name) / 'publish.json'
+        decision.write_text(json.dumps(self.decision()))
+        with patch('yunxia.publication.sync_latest', side_effect=CatalogError('TEST_COPY_FAILURE')):
+            code, result = command('publish', '--candidate', '1.0.0-rc.1', '--version', '1.0.0',
+                                   '--destination', str(Path(self.temp.name) / 'delivery'), '--input', str(decision))
+        self.assertEqual((code, result['error']), (2, 'LATEST_SYNC_REQUIRED'))
+        self.assertEqual(result['latest_sync_error']['error'], 'TEST_COPY_FAILURE')
+        self.assertTrue(result['delivery_verified'])
+        record = self.root / 'registry/fixture/1.0.0.json'
+        completed = record.read_bytes()
+        self.assertEqual(json.loads(completed)['publication']['state'], 'published')
+        self.assertEqual(command('verify-publication', '--version', '1.0.0')[0], 0)
+        self.assertFalse((self.root / 'agreements/fixture/latest').exists())
+        with life.locked(self.root):
+            self.assertEqual(command('sync-latest')[1]['error'], 'MAINTENANCE_LOCKED')
+        code, copied = command('sync-latest')
+        self.assertEqual(code, 0)
+        self.assertEqual(copied['latest'], result['released'])
+        self.assertEqual(record.read_bytes(), completed)
+        withdrawal = {'date': '2026-11-22', 'confirmed_by': 'Fixture', 'reason': 'Test only'}
+        decision.write_text(json.dumps(withdrawal))
+        with patch('yunxia.publication.sync_latest', side_effect=OSError('Unavailable destination')):
+            code, result = command('withdraw', '--version', '1.0.0', '--input', str(decision))
+        self.assertEqual((code, result['error']), (2, 'LATEST_SYNC_REQUIRED'))
+        self.assertEqual(result['withdrawn'], copied['latest'])
+        self.assertEqual(json.loads(record.read_bytes())['withdrawal'], withdrawal)
+        code, copied = command('sync-latest')
+        self.assertEqual(code, 0)
+        self.assertIsNone(copied['latest'])
+        self.assertFalse((self.root / 'agreements/fixture/latest').exists())
 
     def error(self,code,fn,*a,**kw):
         with self.assertRaises(CatalogError) as cm:fn(*a,**kw)

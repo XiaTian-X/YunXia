@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'tooling/src'))
@@ -152,6 +153,11 @@ class PublicationRecovery(unittest.TestCase):
     def test_remote_publication_is_idempotent_and_final_receipt_must_be_pushed(self):
         self.prepare();self.push();result=self.publish()
         self.assertTrue(result['registry_sync_required'])
+        self.assertEqual(result['latest'], result['released'])
+        latest = self.root / 'agreements/fixture/latest'
+        with zipfile.ZipFile(io.BytesIO(self.backend.contents['fixture-1.0.0.zip'])) as artifact:
+            self.assertEqual({p.name: p.read_bytes() for p in latest.iterdir()},
+                             {name: artifact.read(name) for name in artifact.namelist()})
         self.error('PUBLICATION_REGISTRY_NOT_COMMITTED',lambda:life.verify_publication(self.root,'fixture','1.0.0',self.backend))
         self.push()
         again=self.publish()
@@ -176,6 +182,7 @@ class PublicationRecovery(unittest.TestCase):
             self.error('PUBLICATION_RECOVERY_REQUIRED',self.publish)
         self.assertFalse(self.backend.current['draft'])
         self.assertEqual(json.loads(self.path.read_bytes())['status'],'prepared')
+        self.assertFalse((self.root / 'agreements/fixture/latest').exists())
         self.publish()
         self.assertEqual((self.backend.created,self.backend.uploaded,self.backend.published),(1,1,1))
 

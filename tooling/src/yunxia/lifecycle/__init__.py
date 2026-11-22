@@ -303,6 +303,7 @@ def verify_publication(root, aid, version, backend=None):
 
 
 def withdraw(root, aid, version, decision):
+    from ..publication import sync_after_decision
     if not isinstance(decision,dict) or set(decision) != {'date','reason','confirmed_by'} or not all(isinstance(x,str) and x.strip() for x in decision.values()):
         raise CatalogError('WITHDRAWAL_FORMAT')
     date.fromisoformat(decision['date'])
@@ -318,7 +319,7 @@ def withdraw(root, aid, version, decision):
         m['recommended']=None
         write(folder(root,aid)/'agreement.json',encoded(m))
     write(path,encoded(record))
-    return {'withdrawn':reference(record),'existing_adoptions_changed':False}
+    return sync_after_decision(root, aid, {'withdrawn':reference(record),'existing_adoptions_changed':False})
 
 
 def revise(root, aid, base, target):
