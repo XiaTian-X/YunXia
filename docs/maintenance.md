@@ -24,17 +24,38 @@ python3 -B tooling/yunxia.py check --repository "$yunxia_protocol"
 
 目标与关键取舍足以起草后，由 Agent 编写初始正文，使用真实临时输入文件调用 `create`。稳定 ID、显示名称、设立目的和目标版本应明确；仅换名不能冒充新的协议效果。初稿建立后，把设计理由写入 `design.md`，问题和未决事项写入 `review.md`，不再另建一套任务状态库。
 
-以下文件路径是输入示例，替换为实际准备的初稿：
+**选择协议仓库。** 在现有协议仓库新增第二份或后续协议时，沿用仓库身份和锁定工具，为新协议选择未占用的 ID，直接进入下方的草案步骤。
+
+如果需要另建独立协议仓库，先选定可信的工具仓库地址和确切提交。在该工具工作区用 `git remote get-url origin`、`git rev-parse HEAD` 和 `git status --short` 核对来源、完整提交及干净的工作树。将 `yunxia_protocol` 设为新协议仓库的绝对路径，执行 `git init "$yunxia_protocol"`。在新仓根目录建立 `toolchain.lock.json`，按以下结构填写刚核对的实际值：
+
+```json
+{
+  "format_version": 1,
+  "repository": "<已确认的工具仓库地址>",
+  "commit": "<已选定的完整工具提交>"
+}
+```
+
+从与锁文件一致的工具工作区执行 `python3 -B tooling/yunxia.py repository init --repository "$yunxia_protocol" --id example-repository`，将示例 ID 换为实际仓库 ID。建立根 `README.md` 的“当前协议”清单、`AGENTS.md`、`docs/README.md` 维护导航和 `docs/principles.md` 系列原则，导航链接到首页清单。提交新仓时一并纳入工具链锁。后续维护按[固定工具链准备](development.md#toolchain)取得并核对同一工具版本。
+
+**建立草案。** 以下示例使用一份已准备的初稿，执行时替换为实际协议参数及文件路径：
 
 ```bash
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" create --id example-license --name 示例协议 --purpose 实际设立目的 --version 1.0.0 --text /private/initial-text.txt
 ```
 
-命令只建立草案。Agent 根据已确认的目标补齐 README 中的定位、设计依据、审阅问题和人工采用路径，并按实际场景添加 `cases.json` 与必要模板。模板应服务真实采用方式，不引入正文中没有的许可条件。检查正常使用、边界情形和容易误解的情形，给后续审阅提供可讨论的具体案例。`create` 的占位说明不表示工作已完成；日常编辑通过 Git 留痕，并行修订使用分支。
+在新建的 `agreements/<协议ID>/` 中补齐 `README.md` 的协议定位、`design.md` 的设计依据、`review.md` 的审阅问题、`adoption.md` 的人工采用路径。按实际场景添加 `cases.json` 与必要模板。模板应服务真实采用方式，不引入正文中没有的许可条件。检查正常使用、边界情形和容易误解的情形，给后续审阅提供可讨论的具体案例。日常编辑通过 Git 留痕，并行修订使用分支。
 
-新增另一个协议通常只需在同一协议仓库调用 `create`。需要新的独立协议仓库时，先在实际目标目录执行 `git init`，再用 `repository init --repository <目标目录> --id <仓库ID>` 初始化仓库身份，随后建立该仓入口和原则；不要把协议 ID 与仓库 ID 混用。
+在协议仓库根 `README.md` 的“当前协议”清单新增一行，链接到新协议的 `README.md` 和 `text.txt`，标明目标版本及草案状态。首次起草时，固定历史和正式发布均填“暂无”。维护导航引用首页清单；全部协议名称集中在首页列举。
 
-完成条件：工作目录已建立，定位与材料已整理，未决项有记录，`inspect` 和仓库检查通过。后续批准与候选冻结进入下一流程。
+**核对新增结果。** 从维护导航进入首页清单，确认既有协议仍在列，并打开新协议的介绍和工作正文。运行以下命令，核对 `inspect` 返回新 ID、目标版本、`stage=draft` 和空的 `fixed_versions`，再确认仓库检查列出全部协议且 `valid=true`：
+
+```bash
+python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" inspect --id example-license
+python3 -B tooling/yunxia.py check --repository "$yunxia_protocol"
+```
+
+新协议在首个候选冻结前可以没有自己的 `registry/<协议ID>/`。定位、设计和采用材料已补齐，未决项已记录，导航和命令结果核对通过后，进入[审阅与冻结](#review)。
 
 <a id="edit"></a>
 
@@ -64,12 +85,29 @@ python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" rename --
 
 审阅分析写入该协议的 `review.md`；已确认的设计取舍保存在 `design.md`。实际批准或要求修改的结论通过工具写入维护元数据。复用当前任务中真实、足够明确的委托和决定；只有批准或发布范围确实缺失时才补问，先把待决定材料整理到可审阅状态，不重复要求已给出的授权。
 
+<a id="release-blockers"></a>
+
+### 哪些未决事项会阻止发布
+
+在 `review.md` 逐项写明涉及的条款或材料、谁能核实、现有依据、影响哪个阶段，以及如何确认问题已解决。沿用原记录更新处置和证据位置，历史意见保留原来的适用版本。判断依据是问题对**本次拟发布版本**的实际影响。
+
+| 未决事项 | 对本版的处理 |
+| --- | --- |
+| 正文的授权对象或条件相互矛盾，拟发布的文字或附件缺少必要的分发依据，或指南作出了依据不足的兼容承诺 | 阻止批准、冻结和发布。在 `open_issues` 列明问题。有实际要求修改的决定时记录 `changes-required`。补证、修订条款或收窄承诺后，对完整材料重新审阅。 |
+| 固定基线无法核验，或采用指南指向接收者无法取得的材料 | 基线须核实后才可发起修订。按[交付清单](#local-publication)核对指南，缺少所需材料时须修好再批准。冻结后才发现断链时，暂停发布，保留原候选，重新审阅和冻结修正稿。 |
+| 候选来源或附件摘要无法核验，或发布决定尚未覆盖确切候选和渠道 | 可以保留已冻结候选。完成核验并取得适用决定后，才执行 `publish` 或 `--prepare`。准备后发生交付或回执故障时按[恢复流程](#recovery)核对原意图。 |
+| 只有具体采用者才能提供的事实，例如其使用哪个第三方组件、具有哪些授权、以何种方式交付 | 在 `adoption.md` 说明触发条件、谁来核实及缺证时应暂停哪项采用决定。只要本版的条款和对外说明已准确限定范围，该事实可以继续待核。若本版却承诺该组件普遍兼容，这项承诺即属于第一类。 |
+
+只有审阅者已对本版阻止批准的事项逐项给出处置依据，并实际批准当前材料，才记录 `approved` 和空的 `open_issues`。例如，指南中将“与某许可证完全兼容”改成有依据的具体适用条件后，应保留原问题和修改位置，在 `inspect` 返回的新摘要上记录决定。批准后的材料如有变化，按新摘要再审。发布前还要核对冻结时加入的版本说明是否符合审阅结论，以及冻结后发现的问题是否影响所选候选。
+
+### 记录决定并冻结候选
+
 ```bash
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" inspect --id example-license
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" review --id example-license --input /private/review.json
 ```
 
-review.json必须有source_sha256（inspect返回）、reviewer、date、decision（approved或changes-required）、basis和open_issues。approved不能带未解决事项。摘要绑定正文、定位、设计、审阅分析、采用指南、存在的场景和模板，以及修订基线；材料改变后旧批准失效。批准记录自身和推荐等管理状态不参与递归摘要。工具记录实际提供的审阅决定，reviewer字段不自动证明身份或权限，测试和迁移不能代替批准。
+`review.json` 的字段为 `source_sha256`（取自本次 `inspect`）、`reviewer`、`date`、`decision`、`basis` 和 `open_issues`。日期使用 `YYYY-MM-DD`，未决项使用字符串数组，决定取 `approved` 或 `changes-required`。摘要绑定正文、定位、设计、审阅分析、采用指南、存在的场景和模板，以及修订基线。批准记录自身和推荐等管理状态不参与递归摘要。工具记录实际提供的审阅决定，审阅者的权限和决定依据由维护者核实。
 
 需要引用共享规则时，在该协议agreement.json的可选review_dependencies列表中声明仓库相对文件路径，例如docs/principles.md。依赖限于docs/或agreements/下的普通资料文件，不能指向私有路径、协议元数据或发布登记。审阅清单按格式1保存这些依赖的原始字节摘要；依赖内容或声明范围改变后须重新审阅。冻结时依赖也必须已提交，之后始终从该固定提交读取。审阅材料的增加、删除和重命名都须进入该源码提交；文件集合不一致时在创建候选标签与登记前拒绝。未声明依赖时不生成空依赖字段。
 
@@ -96,22 +134,26 @@ registry中的审阅依据、版本说明和发布决定会进入公开登记或
 
 ## 发布决定与本地交付
 
-先用inspect取得候选fixed_versions中的package_sha256。publication.json必须有date、confirmed_by、basis和candidate_sha256；最后一个字段使用整个候选包摘要，不是正文sha256或审阅摘要。
+同一协议的每个正式版本只能登记一个发布渠道和目标。先按发布授权选定仓库外的本地目录或 [GitHub Release](#github-publication)。`publish` 一旦写入发布意图就会占用正式版本号，包括仅使用 `--prepare` 的情况。若计划在 GitHub 发布，直接走 GitHub 流程。本地演练使用临时协议仓和测试决定。同一版本完成本地交付后再改用 GitHub，或在准备后更换目标，会得到 `PUBLICATION_INTENT_CONFLICT`。
+
+在[审阅工作稿](#release-blockers)时，从仓库中的指南和预期交付目录分别检查链接。当前交付包根目录有 `text.txt`、`adoption.md`、`notes.md`、`review.json` 和发布时生成的 `manifest.json`。从两个位置分别解析相对路径，核对目标文件及章节锚点。例如 `templates/示例.md` 可以在仓库中打开，打包时却没有这个路径。可将必要内容直接写进指南，使用两处均可打开的相对链接，或链接到可读取的固定提交中的文件和章节。对于仅在交付时生成的文件，可以直接写文件名。
+
+候选冻结后、首次执行 `publish` 前，对该候选再核对一次。按候选登记的 `source.commit` 和 `source.files["adoption.md"]`，用 `git -C "$yunxia_protocol" show "<提交>:<路径>"` 读取实际指南，对照登记的 `files` 键和正式包新增的 `manifest.json` 检查链接。发现缺件或断链时先修正工作材料、重新审阅并用新候选号冻结，保留原候选，直到通过再准备正式版本。用 `inspect` 读取所选候选在 `fixed_versions` 中的 `package_sha256`。`publication.json` 填写 `date`、`confirmed_by`、`basis` 和 `candidate_sha256`，后者使用整个候选包摘要。
 
 ```bash
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" inspect --id example-license
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" publish --id example-license --candidate 1.0.0-rc.1 --version 1.0.0 --destination /outside/releases/example-license-1.0.0 --input /private/publication.json
 ```
 
-正式版本必须等于候选来源中已审阅的target_version。先登记prepared发布意图，再向仓库外目录交付、逐项核对实际文件并登记完成回执。本地渠道表示经过核对的本地交付，不表示远程URL可用。目标已有不同内容时拒绝覆盖；中断后使用相同输入重试，复用一致的交付并补齐回执。
+正式版本必须等于候选来源中已审阅的 `target_version`。工具先登记 `prepared` 发布意图，再向选定的仓库外目录交付、逐项核对文件并登记本地完成回执。目标已有不同内容时拒绝覆盖。中断后使用相同输入重试，复用一致的交付并补齐回执。
 
-完成后运行 `agreement --repository "$yunxia_protocol" verify-publication --id example-license --version 1.0.0` 核对实际目录；登记应为 `status=released` 且 `publication.state=published`。单独使用 `--prepare` 只占用版本身份并保存发布意图，不满足交付完成条件。
+完成后运行 `agreement --repository "$yunxia_protocol" verify-publication --id example-license --version 1.0.0` 核对实际目录，确认登记为 `status=released` 且 `publication.state=published`。从该目录打开 `adoption.md`，确认上面核对的材料和锚点在接收者使用的路径上可达。工具的文件摘要核验与这项链接检查分别记录结果。
 
 <a id="github-publication"></a>
 
 ## GitHub发布与恢复
 
-GitHub 渠道使用 github.com，需要已认证的 gh、明确的协议仓库、候选和发布决定。OWNER/REPO 替换为协议仓库的实际目标，不能使用父工具仓库的 origin；示例中的协议仓库 origin 必须指向该目标。当前允夏协议尚无正式发布，以下命令只用于实际获得发布授权的任务。
+选择 GitHub 渠道时，先完成[发布决定与候选材料核对](#local-publication)，在该正式版本首次占号时指定 `--github`。GitHub 渠道使用 github.com，需要已认证的 gh、明确的协议仓库、候选和发布决定。`OWNER/REPO` 替换为协议仓库的实际目标，并核对协议仓库 origin 指向该目标。以下命令用于已获得该渠道发布授权的任务。
 
 ```bash
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" publish --id example-license --candidate 1.0.0-rc.1 --version 1.0.0 --github OWNER/REPO --input /private/publication.json --prepare
@@ -129,7 +171,7 @@ python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" verify-pu
 
 跨Git和GitHub的操作不能作为单次原子事务。上传超时后，使用相同输入重试，工具会先查询实际远端结果；同名同摘要附件可以复用，同名不同内容必须报冲突，不覆盖。启用不可变发布时必须在公开前上传全部附件。Release已公开但本地回执尚未写入时，使用相同发布输入核验并补写；回执已经写入但尚未提交或推送时，先核对并提交、推送更新的登记，再运行 `verify-publication`。不能删除已公开结果来伪装回滚。
 
-完成条件：公开附件实际下载核验通过，登记为 `status=released`、`publication.state=published`，完成回执已提交并推送，`verify-publication` 返回发布与登记同步核验通过。仅 `prepared`、仅有公开附件或仅有本地回执，都应报告具体未完成项。
+完成交付时，按标签和附件名下载实际公开的 ZIP，例如 `gh release download example-license/v1.0.0 --repo OWNER/REPO --pattern 'example-license-1.0.0.zip' --dir "$release_check_dir"`，其中 `release_check_dir` 指向本次核验的临时目录。将 ZIP 解压到空目录，从解压出的 `adoption.md` 核对采用材料和锚点。登记应为 `status=released`、`publication.state=published`，完成回执已提交并推送，且 `verify-publication` 返回远端附件和登记同步核验通过。尚未满足的条件按实际阶段报告。
 
 `publication.state=published` 记录历史交付事实，当前远端不可用另由核验结果报告，不能把已发布版本退回未发布。Release标题、说明、latest和预发布标记不是固定内容的唯一依据。主体版本、原始正文摘要、标签目标和登记的附件集合均须匹配。
 
@@ -138,15 +180,50 @@ python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" verify-pu
 
 ## 更新版本
 
-修订输入是可解析的固定基线和未占用的新目标版本。先执行 `revise` 再编辑下一版正文。
+先用 `inspect` 核对协议 ID、当前基线、目标版本与审阅状态，再用 `git -C "$yunxia_protocol" status --short --branch` 查看协议仓库的工作树。如果任务是继续当前草案，按[修改工作材料](#edit)编辑即可。发起下一版修订时，先选定已登记的基线和未占用的新目标版本。若当前正文仍与基线一致，且当前草稿和审阅可以转入新一轮修订，使用 `revise` 启动下一版。
 
 ```bash
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" revise --id example-license --base 1.0.0 --version 2.0.0
 ```
 
-revise要求工作正文仍与基线一致，防止覆盖已编辑内容；它绑定下一版目标及基线，清除旧批准，正文随后由维护者修改。已发布正文任何改变都需要新版本。历史引用链必须可从固定Git对象解析，缺失或摘要不一致会使检查失败。
+**从较早的固定版本另开修订。** 如果主工作树正在起草其他版本、已有待保留的改动，或 `revise` 提示 `WORKING_TEXT_DIFFERS_FROM_BASE`，保留原工作树。从包含所选基线登记的协议仓库提交建立修订分支和独立工作树。通常该提交是当前 `HEAD`。登记中的 `source.commit` 用于取材，它可能早于 registry 的建立，甚至属于拆仓前历史。
 
-修订完成条件：新目标与基线已记录，工作草案及配套资料按要求更新，旧固定版本和已有引用保持可解析；随后按 [审阅与冻结](#review) 形成新候选。修改工作草案不会自动生成新发布。
+下面从工具目录执行，按实际任务替换协议 ID、基线和目标版本，并选择尚未占用的分支名及目录。如果登记位于其他维护分支，将 `worktree add` 末尾的 `HEAD` 换为该分支中已核对的目录提交。先确认起点提交中的工具链锁与当前执行工具一致。示例仅在新工作树中准备基线，固定记录和原工作树中的未提交工作均予以保留。
+
+```bash
+(
+  set -eu
+  yunxia_id=example-license
+  yunxia_base=1.0.0
+  yunxia_next=1.0.1
+  yunxia_root=$(git -C "$yunxia_protocol" rev-parse --show-toplevel)
+  yunxia_tree="${yunxia_root%/*}/${yunxia_id}-${yunxia_next}"
+  git -C "$yunxia_root" worktree add -b "revision/$yunxia_id-$yunxia_next" "$yunxia_tree" HEAD
+  python3 -B tooling/yunxia.py check --repository "$yunxia_tree"
+  python3 - "$yunxia_tree" "$yunxia_id" "$yunxia_base" <<'PY'
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+tree, agreement, version = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+record = json.loads((tree / "registry" / agreement / f"{version}.json").read_text())
+source = record["source"]
+blob = f'{source["commit"]}:{source["files"]["text.txt"]}'
+body = subprocess.check_output(["git", "--no-replace-objects", "-C", str(tree), "cat-file", "blob", blob])
+if hashlib.sha256(body).hexdigest() != record["sha256"]:
+    raise SystemExit("固定正文摘要不符，停止修订")
+(tree / "agreements" / agreement / "text.txt").write_bytes(body)
+PY
+  python3 -B tooling/yunxia.py agreement --repository "$yunxia_tree" revise --id "$yunxia_id" --base "$yunxia_base" --version "$yunxia_next"
+  python3 -B tooling/yunxia.py agreement --repository "$yunxia_tree" inspect --id "$yunxia_id"
+)
+```
+
+`revise` 绑定基线、设置新目标并清除旧批准。它只对照工作正文，配套资料由维护者逐项核对。对已有审阅快照的基线，按 `source.snapshot.files` 及声明的共享依赖，从同一 `source.commit` 比对定位、设计、审阅、采用指南、案例与模板，包括增加和删除的材料。对于迁移草案，以登记的 `source.files` 取回可核实的原件，对其余材料说明沿用、重写或待核的依据。保留当前 registry 和协议维护元数据，在修订工作树记录本次取舍后再编辑下一版。对象缺失或摘要不一致时，先恢复固定来源并重新核验。
+
+已发布正文的任何改变都需要新版本。用 `inspect` 与协议仓库检查确认新目标、确切基线和更新后的材料，核对旧版本及引用仍可解析。随后按[审阅与冻结](#review)形成新候选。修改工作草案不会自动生成新发布。
 
 <a id="maintenance-state"></a>
 

@@ -10,6 +10,7 @@
 | 从想法立项并起草 | [设立与起草](maintenance.md#create) | 明确目标、条款取舍、稳定 ID、草案及待核项 |
 | 修改正文、说明或名称 | [修改工作材料](maintenance.md#edit) | 变更依据、影响范围及相应审阅更新 |
 | 审阅条款和当前材料 | [审阅与冻结](maintenance.md#review) | 有依据的分析、真实决定及未决项 |
+| 判断未决事项是否阻止发布 | [未决事项的处理](maintenance.md#release-blockers) | 本版须解决的问题、发布前提及具体采用条件 |
 | 固定候选版本 | [审阅与冻结](maintenance.md#review) | 可解析的候选登记、源码提交和标签 |
 | 发布到本地目录 | [发布决定与本地交付](maintenance.md#local-publication) | 经核对的交付及完成回执 |
 | 发布到 GitHub | [GitHub 发布与恢复](maintenance.md#github-publication) | 公开附件核验及已推送的完成回执 |
