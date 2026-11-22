@@ -13,7 +13,10 @@ sys.path.insert(0, str(ROOT/'tooling/src'))
 from yunxia import sources, gitstore, distribution
 from yunxia.catalog import Catalog, reference
 from yunxia.common import CatalogError, json_bytes, sha256
-from support import copy_tool, copy_catalog, git_commit, add_protocol
+from support import copy_tool, copy_catalog, git_commit, add_protocol, TEST_REPO_CONFIG
+
+
+CLONE_SETTINGS = ['--config=' + key + '=' + value for key, value in TEST_REPO_CONFIG]
 
 
 class Sources(unittest.TestCase):
@@ -43,13 +46,19 @@ class Sources(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b'deliberately invalid uncommitted metadata')
 
     def test_source_pin_changes_only_after_explicit_update(self):
+        bare = self.bare_remote()
         before = self.lock.read_bytes()
         original_signature = distribution.source_signature(self.root)
         (self.protocol/'README.md').write_text('Protocol documentation update\n')
         commit = git_commit(self.protocol, 'Advance protocol directory')
         self.assertEqual(distribution.source_signature(self.root), original_signature)
         self.assertEqual(self.lock.read_bytes(), before)
-        result = sources.pin(self.root, 'Fixture-Agreements', commit)
+        with patch.object(gitstore, 'run', side_effect=self.transport_to(bare)):
+            self.error('SOURCE_COMMIT_REMOTE_UNREACHABLE', sources.pin,
+                       self.root, 'Fixture-Agreements', commit)
+            self.assertEqual(self.lock.read_bytes(), before)
+            gitstore.run(self.protocol, ['push', bare.as_uri(), 'main'])
+            result = sources.pin(self.root, 'Fixture-Agreements', commit)
         self.assertEqual(result['added_versions'], [])
         self.assertEqual(result['commit'], commit)
         self.assertNotEqual(distribution.source_signature(self.root), original_signature)
@@ -110,8 +119,9 @@ class Sources(unittest.TestCase):
         original=sources.read_lock(self.root)['sources'][0]['commit']
         (self.protocol/'README.md').write_text('new directory\n')
         newer=git_commit(self.protocol)
-        sources.pin(self.root,'Fixture-Agreements',newer)
-        self.error('SOURCE_NONFASTFORWARD',sources.pin,self.root,'Fixture-Agreements',original)
+        with patch.object(gitstore,'run',side_effect=self.transport_to(self.bare_remote())):
+            sources.pin(self.root,'Fixture-Agreements',newer)
+            self.error('SOURCE_NONFASTFORWARD',sources.pin,self.root,'Fixture-Agreements',original)
         self.assertEqual(sources.read_lock(self.root)['sources'][0]['commit'],newer)
 
     def test_pin_rechecks_lock_before_writing(self):
@@ -124,7 +134,8 @@ class Sources(unittest.TestCase):
             changed=self.lock.read_bytes()+b'\n'
             self.lock.write_bytes(changed)
             return result
-        with patch.object(sources,'SourceCatalog',side_effect=concurrent):
+        with patch.object(gitstore,'run',side_effect=self.transport_to(self.bare_remote())), \
+             patch.object(sources,'SourceCatalog',side_effect=concurrent):
             self.error('SOURCE_LOCK_CHANGED',sources.pin,self.root,'Fixture-Agreements',newer)
         self.assertEqual(self.lock.read_bytes(),changed)
 
@@ -152,17 +163,12 @@ class Sources(unittest.TestCase):
 
     def test_fetch_existing_repository_preserves_dirty_tree_and_pin(self):
         path=self.protocol/'agreements/yunxia-license/text.txt';path.write_bytes(b'work in progress')
-        before=self.lock.read_bytes();real=gitstore.run;operations=[]
-        def offline_fetch(root,args,check=True):
-            operations.append(args)
-            if args[0]=='fetch':return subprocess.CompletedProcess(args,0,b'',b'')
-            return real(root,args,check)
-        with patch.object(gitstore,'run',side_effect=offline_fetch):
+        before=self.lock.read_bytes()
+        with patch.object(gitstore,'run',side_effect=self.transport_to(self.bare_remote())):
             result=sources.fetch(self.root)
         self.assertFalse(result['lock_changed'])
         self.assertEqual(path.read_bytes(),b'work in progress')
         self.assertEqual(self.lock.read_bytes(),before)
-        self.assertFalse(any(args[0] in ('checkout','reset','clean') for args in operations))
 
     def test_initial_fetch_keeps_normal_branch_while_build_uses_older_pin(self):
         before=self.lock.read_bytes()
@@ -170,15 +176,7 @@ class Sources(unittest.TestCase):
         remote_source=self.base/'fixture-origin';self.protocol.rename(remote_source)
         (remote_source/'README.md').write_text('Newer default branch\n')
         latest=git_commit(remote_source)
-        real=gitstore.run
-        def local_transport(root,args,check=True):
-            if args[0]=='clone':
-                local_args=list(args);local_args[-2]=str(remote_source)
-                result=real(root,local_args,check)
-                real(self.protocol,['remote','set-url','origin','https://example.test/Fixture-Agreements.git'])
-                return result
-            return real(root,args,check)
-        with patch.object(gitstore,'run',side_effect=local_transport):
+        with patch.object(gitstore,'run',side_effect=self.transport_to(self.bare_remote(remote_source))):
             result=sources.fetch(self.root)
         self.assertTrue(result['fetched'][0]['created'])
         self.assertEqual(result['fetched'][0]['working_branch'],'main')
@@ -215,21 +213,90 @@ class Sources(unittest.TestCase):
         pin=git_commit(self.protocol,'Independent protocol main')
         gitstore.run(self.protocol,['branch','-D','main'])
         gitstore.run(self.protocol,['branch','-m','main'])
-        bare=self.base/'protocol-origin.git'
-        subprocess.run(['git','clone','--bare','--no-hardlinks',str(self.protocol),str(bare)],
-                       check=True,capture_output=True)
+        bare=self.bare_remote()
         gitstore.run(self.protocol,['fetch',bare.as_uri(),'+refs/heads/*:refs/remotes/origin/*'])
         lock=sources.read_lock(self.root);lock['sources'][0]['commit']=pin;self.write_lock(lock)
         return bare,cutoff,pin
 
+    def bare_remote(self, working=None):
+        bare = self.base/'fixture.git'
+        gitstore.run(self.base, ['clone', *CLONE_SETTINGS, '--bare', '--no-hardlinks',
+                                 str(working or self.protocol), str(bare)])
+        return bare
+
     def transport_to(self,bare):
         real=gitstore.run
         def local_transport(root,args,check=True):
+            if args[0] == 'clone':
+                result = real(root, ['clone', *CLONE_SETTINGS, *args[1:-2], bare.as_uri(), args[-1]], check)
+                real(Path(args[-1]), ['remote', 'set-url', 'origin', args[-2]])
+                return result
             if args[0] in ('fetch','ls-remote'):
                 args=[bare.as_uri() if arg in ('origin','https://example.test/Fixture-Agreements.git') else arg
                       for arg in args]
             return real(root,args,check)
         return local_transport
+
+    def test_fetch_rejects_catalog_left_only_in_caches(self):
+        bare = self.bare_remote()
+        old = gitstore.head(self.protocol)
+        tip = git_commit(self.protocol, 'Directory briefly available upstream')
+        gitstore.run(self.protocol, ['push', bare.as_uri(), 'main'])
+        before = self.lock.read_bytes()
+        with patch.object(gitstore, 'run', side_effect=self.transport_to(bare)):
+            sources.pin(self.root, 'Fixture-Agreements', tip)
+            sources.fetch(self.root)
+        locked = self.lock.read_bytes()
+        self.assertNotEqual(locked, before)
+        gitstore.run(bare, ['update-ref', 'refs/heads/main', old])
+        with patch.object(gitstore, 'run', side_effect=self.transport_to(bare)):
+            self.error('SOURCE_COMMIT_REMOTE_UNREACHABLE', sources.fetch, self.root)
+            self.error('SOURCE_COMMIT_REMOTE_UNREACHABLE', sources.fetch, self.root,
+                       locations={'Fixture-Agreements': self.base/'fresh-working-copy'})
+        self.assertEqual(self.lock.read_bytes(), locked)
+        self.assertEqual(gitstore.head(self.protocol), tip)
+        self.assertEqual(sources.load_catalog(self.root).source_pins['sources'][0]['commit'], tip)
+
+    def test_pin_accepts_ancestor_retained_only_by_remote_annotated_tag(self):
+        bare = self.bare_remote()
+        tip = git_commit(self.protocol, 'Directory to select')
+        gitstore.run(self.protocol, ['push', bare.as_uri(), 'HEAD:refs/heads/temporary'])
+        other = self.base/'remote-work'
+        gitstore.run(self.base, ['clone', *CLONE_SETTINGS, bare.as_uri(), str(other)])
+        gitstore.run(other, ['checkout', 'temporary'])
+        gitstore.run(other, ['config', 'user.name', 'Fixture'])
+        gitstore.run(other, ['config', 'user.email', 'fixture@example.test'])
+        newer = git_commit(other, 'Newer directory unknown to the maintainer')
+        gitstore.run(other, ['tag', '-a', 'retained', '-m', 'Retain directory', newer])
+        gitstore.run(other, ['push', 'origin', 'refs/tags/retained', ':refs/heads/temporary'])
+        self.assertNotEqual(gitstore.run(self.protocol, ['cat-file', '-e', newer], False).returncode, 0)
+        with patch.object(gitstore, 'run', side_effect=self.transport_to(bare)):
+            result = sources.pin(self.root, 'Fixture-Agreements', tip)
+            fresh = sources.fetch(self.root, locations={'Fixture-Agreements': self.base/'fresh'})
+        self.assertEqual(result['commit'], tip)
+        self.assertEqual(fresh['fetched'][0]['commit'], tip)
+
+    def test_reachable_catalog_cannot_pin_unpublished_draft_payload(self):
+        bare = self.bare_remote()
+        # A real source object available locally, outside the catalog's history.
+        source_commit = gitstore.run(self.protocol, ['commit-tree', 'HEAD^{tree}', '-m',
+                                                     'Unpublished draft payload']).stdout.decode().strip()
+        registry = self.protocol/'registry/yunxia-license'
+        record = json.loads((registry/'0.9.3-draft.2.json').read_bytes())
+        record['version'] = '0.9.4-draft.1'
+        record['source']['commit'] = source_commit
+        (registry/'0.9.4-draft.1.json').write_bytes(json_bytes(record))
+        commit = git_commit(self.protocol, 'Add a draft sourced from a separate history')
+        gitstore.run(self.protocol, ['push', bare.as_uri(), 'main'])
+        before = self.lock.read_bytes()
+        with patch.object(gitstore, 'run', side_effect=self.transport_to(bare)):
+            self.error('SOURCE_COMMIT_REMOTE_UNREACHABLE', sources.pin,
+                       self.root, 'Fixture-Agreements', commit)
+            self.assertEqual(self.lock.read_bytes(), before)
+            gitstore.run(self.protocol, ['push', bare.as_uri(), source_commit + ':refs/heads/draft-source'])
+            self.assertEqual(sources.pin(self.root, 'Fixture-Agreements', commit)['commit'], commit)
+            self.assertTrue(sources.fetch(self.root, locations={'Fixture-Agreements': self.base/'fresh'})
+                            ['fetched'][0]['created'])
 
     def test_fetch_checks_actual_remote_history_even_with_both_cached_refs(self):
         bare,cutoff,pin=self.retained_history_remote()
@@ -239,13 +306,14 @@ class Sources(unittest.TestCase):
         gitstore.run(bare,['update-ref','-d','refs/heads/history/pre-split'])
         with patch.object(gitstore,'run',side_effect=self.transport_to(bare)):
             self.error('SOURCE_HISTORY_REMOTE_MISSING',sources.fetch,self.root)
+            self.error('SOURCE_HISTORY_REMOTE_MISSING',sources.pin,self.root,'Fixture-Agreements',pin)
         for ref in ('refs/heads/history/pre-split','refs/remotes/origin/history/pre-split'):
             self.assertEqual(gitstore.run(self.protocol,['rev-parse',ref]).stdout.decode().strip(),cutoff)
         self.assertEqual(self.lock.read_bytes(),before)
         # Fixed, previously obtained objects remain usable without contacting a remote.
         self.assertEqual(distribution.source_signature(self.root),signature)
         fresh=self.base/'fresh-clone'
-        subprocess.run(['git','clone',bare.as_uri(),str(fresh)],check=True,capture_output=True)
+        subprocess.run(['git','clone',*CLONE_SETTINGS,bare.as_uri(),str(fresh)],check=True,capture_output=True)
         with self.assertRaises(CatalogError):Catalog(fresh,commit=pin)
 
     def test_fetch_rejects_remote_retained_history_rebinding(self):
@@ -261,9 +329,7 @@ class Sources(unittest.TestCase):
         pin=git_commit(self.protocol,'Add a fixed candidate')
         lock=sources.read_lock(self.root);lock['sources'][0]['commit']=pin;self.write_lock(lock)
         before=self.lock.read_bytes();signature=distribution.source_signature(self.root)
-        bare=self.base/'tagged-origin.git'
-        subprocess.run(['git','clone','--bare','--no-hardlinks',str(self.protocol),str(bare)],
-                       check=True,capture_output=True)
+        bare=self.bare_remote()
         tag='refs/tags/fixture/v1.0.0-rc.1'
         source=Catalog(self.protocol,commit=pin).select('fixture','1.0.0-rc.1')['source']['commit']
         tag_object=gitstore.run(bare,['rev-parse',tag]).stdout.decode().strip()
@@ -273,11 +339,12 @@ class Sources(unittest.TestCase):
         gitstore.run(bare,['update-ref','-d',tag])
         with patch.object(gitstore,'run',side_effect=self.transport_to(bare)):
             self.error('SOURCE_TAG_REMOTE_MISSING',sources.fetch,self.root)
+            self.error('SOURCE_TAG_REMOTE_MISSING',sources.pin,self.root,'Fixture-Agreements',pin)
         self.assertEqual(gitstore.run(self.protocol,['rev-parse',tag]).stdout.decode().strip(),tag_object)
         self.assertEqual(self.lock.read_bytes(),before)
         self.assertEqual(distribution.source_signature(self.root),signature)
         fresh=self.base/'without-tag'
-        subprocess.run(['git','clone','--quiet',bare.as_uri(),str(fresh)],check=True)
+        subprocess.run(['git','clone',*CLONE_SETTINGS,'--quiet',bare.as_uri(),str(fresh)],check=True)
         self.error('GIT_TAG_MISSING',Catalog,fresh,commit=pin)
 
 

@@ -5,6 +5,7 @@ import base64
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 import fnmatch
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -432,6 +433,8 @@ def validate_state(state):
             raise WorkflowError('INVALID_STATE')
         if not all(nonempty(generation.get(k)) for k in ('snapshot_id', 'context_id', 'tool_version', 'license_sha256')):
             raise WorkflowError('INVALID_STATE')
+        if 'adoption_date' in generation and (mode != 'adopt' or not nonempty(generation['adoption_date'])):
+            raise WorkflowError('INVALID_STATE')
         for rel, value in generation['files'].items():
             relative(rel)
             prefix = DRAFT_BASE if mode == 'draft' else OUTPUT_BASE
@@ -483,11 +486,14 @@ def is_license(path):
 def kind(path):
     if is_license(path):
         return 'license-or-notice'
-    if path.name in ('package.json', 'package-lock.json', 'pyproject.toml', 'Cargo.toml', 'go.mod', 'pom.xml', 'build.gradle', 'build.gradle.kts') or path.name.startswith('requirements'):
+    if path.name in ('package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb',
+                     'pyproject.toml', 'poetry.lock', 'uv.lock', 'Pipfile.lock', 'Cargo.toml', 'Cargo.lock',
+                     'go.mod', 'go.sum', 'pom.xml', 'build.gradle', 'build.gradle.kts') or path.name.startswith('requirements'):
         return 'dependency-manifest'
     if path.suffix.lower() in {'.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.ttf', '.woff', '.woff2', '.mp3', '.mp4'}:
         return 'media-or-font'
-    if path.suffix.lower() in {'.zip', '.tar', '.gz', '.jar', '.whl', '.docx', '.pdf'}:
+    if path.suffix.lower() in {'.zip', '.tar', '.gz', '.tgz', '.xz', '.bz2', '.7z', '.rar', '.jar', '.whl',
+                              '.docx', '.docm', '.pptx', '.pptm', '.xlsx', '.xlsm', '.odt', '.ods', '.odp', '.pdf'}:
         return 'opaque-container'
     return 'file'
 
@@ -547,6 +553,25 @@ def metadata_hint(value):
     return None
 
 
+def read_asset(path, rel, expected_stat, *, inspect_text=False):
+    """Hash the same regular file we inspected, retaining only small text candidates."""
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    with os.fdopen(os.open(path, flags), 'rb') as source:
+        before = os.fstat(source.fileno())
+        if not stat.S_ISREG(before.st_mode) or not os.path.samestat(before, expected_stat) or before.st_size != expected_stat.st_size:
+            raise WorkflowError('CONCURRENT_EDIT', [rel])
+        data = None
+        if inspect_text and before.st_size <= MAX_TEXT:
+            data = source.read(before.st_size + 1)
+            checksum = digest(data)
+        else:
+            checksum = hashlib.file_digest(source, 'sha256').hexdigest()
+        after = os.fstat(source.fileno())
+        if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+            raise WorkflowError('CONCURRENT_EDIT', [rel])
+    return checksum, data
+
+
 def scan_tree(root, state):
     files, skipped, dependencies, coverage = {}, [], [], []
     scope = state.get('scope', ['.'] if UNIT == 'main' else None)
@@ -587,18 +612,16 @@ def scan_tree(root, state):
                 reason = 'system_metadata'
             elif any(fnmatch.fnmatch(name.lower(), pattern) for pattern in SECRET_PATTERNS) or rel == '.codex/auth.json':
                 reason = 'potential_secret'
-            elif not stat.S_ISREG(p.stat().st_mode):
+            elif not stat.S_ISREG((info := p.stat()).st_mode):
                 reason = 'non_regular_file'
-            elif p.stat().st_size > MAX_FILE:
-                reason = 'file_too_large'
             if reason:
                 skipped.append({'path': rel, 'reason': reason})
                 continue
             relative(rel)
-            data = p.read_bytes()
-            item = {'sha256': digest(data), 'size': len(data), 'kind': kind(p), 'observations': []}
+            checksum, data = read_asset(p, rel, info, inspect_text=True)
+            item = {'sha256': checksum, 'size': info.st_size, 'kind': kind(p), 'observations': []}
             content = None
-            if len(data) <= MAX_TEXT and b'\0' not in data:
+            if data is not None and b'\0' not in data:
                 try:
                     content = data.decode('utf-8')
                 except UnicodeError:
@@ -635,7 +658,7 @@ def delta(old, new):
         if len(matches) == 1 and sum(after[q]['sha256'] == after[p]['sha256'] for q in added) == 1:
             renamed.append({'from': matches[0], 'to': p, 'status': 'candidate_requires_scope_confirmation'})
     return {'added': added, 'removed': removed, 'changed': changed, 'rename_candidates': renamed,
-            'coverage_changed': old is not None and old.get('skipped') != new['skipped']}
+            'coverage_changed': old is not None and any(old.get(k) != new[k] for k in ('skipped', 'coverage_issues'))}
 
 
 def scan(root, persist=True):
@@ -663,6 +686,18 @@ def active_answer(state, rel):
     answer = state['answers'].get(rel, {})
     observed = state['snapshot']['files'].get(rel, {}) if state['snapshot'] else {}
     return answer if answer.get('sha256') == observed.get('sha256') else {}
+
+
+def scope_overlaps(root, state, paths=None):
+    if paths is None:
+        paths = state['snapshot']['files']
+    selected_paths = {p for p in paths if active_answer(state, p).get('disposition') == 'selected'}
+    if not selected_paths:
+        return []
+    overlaps = set()
+    for other in other_states(root):
+        overlaps.update(p for p in selected_paths if active_answer(other, p).get('disposition') == 'selected')
+    return sorted(overlaps)
 
 
 def context_id(state):
@@ -698,6 +733,9 @@ def questions(root):
     if state['selected_agreement'] is not None:
         selected(state, 'draft')
     issues = blockers(state)
+    overlaps = scope_overlaps(root, state)
+    if overlaps:
+        issues.append({'code': 'ADOPTION_SCOPE_OVERLAP', 'paths': overlaps})
     prompts = []
     deferred = []
     deferred_keys = {'IDENTITY_MISSING': 'identity', 'DELIVERY_MISSING': 'delivery'}
@@ -705,7 +743,8 @@ def questions(root):
               'IDENTITY_MISSING': '项目名称、实际许可主体及其身份是什么？',
               'DELIVERY_MISSING': '这次向谁交付哪些形式的内容？',
               'ASSET_FACTS_MISSING_OR_STALE': '这些文件的来源及拟用许可范围是什么？可分别保留原许可、排除或保持待核。',
-              'UPSTREAM_NOTICE_CHANGED': '上游声明已变化；原范围确认是否仍适用？'}
+              'UPSTREAM_NOTICE_CHANGED': '上游声明已变化；原范围确认是否仍适用？',
+              'ADOPTION_SCOPE_OVERLAP': '这些文件同时被多个采用单元选中，应由哪个单元负责？'}
     for issue in issues:
         paths = issue['paths']
         if state.get('deferred', {}).get(deferred_keys.get(issue['code'])):
@@ -801,16 +840,15 @@ def answer(root, payload):
             observed = state['snapshot']['files'][rel]
             if disposition == 'selected' and (observed['kind'] == 'license-or-notice' or observed['observations']) and obj.get('replace_existing_license') is not True:
                 raise WorkflowError('EXISTING_NOTICE_REQUIRES_EXPLICIT_SCOPE_DECISION', [rel])
-            if disposition == 'selected':
-                for other in other_states(root):
-                    if active_answer(other, rel).get('disposition') == 'selected':
-                        raise WorkflowError('ADOPTION_SCOPE_OVERLAP', [rel])
             entry = {k: v for k, v in obj.items() if k != 'paths'}
             entry.update(sha256=observed['sha256'], confirmation=confirmation, notice_hashes=hashes)
             if state['answers'].get(rel) != entry:
                 if rel in state['answers']:
                     state['history'].append({'event': 'superseded_answer', 'path': rel, 'answer': state['answers'][rel], 'at': now()})
                 state['answers'][rel] = entry
+    overlaps = scope_overlaps(root, state, None if 'adoption' in payload else seen)
+    if overlaps:
+        raise WorkflowError('ADOPTION_SCOPE_OVERLAP', overlaps)
     if 'adoption' in payload:
         obj = payload['adoption']
         if not isinstance(obj, dict) or set(obj) != {'authorized', 'accept_draft', 'date', 'snapshot_id', 'agreement'} or obj['authorized'] is not True or type(obj['accept_draft']) is not bool:
@@ -888,6 +926,10 @@ def adapter_binding():
 def generate(root, mode='draft', write=False):
     state, before_state = load_state_with_bytes(root)
     require_snapshot(root, state)
+    if mode == 'adopt':
+        overlaps = scope_overlaps(root, state)
+        if overlaps:
+            raise WorkflowError('ADOPTION_SCOPE_OVERLAP', overlaps)
     past_issues = history_issues(state)
     if past_issues:
         raise WorkflowError('HISTORY_INTEGRITY_ERROR', [p for item in past_issues for p in item['paths']])
@@ -920,6 +962,8 @@ def generate(root, mode='draft', write=False):
                       'snapshot_id': fingerprint(state['snapshot']), 'context_id': context_id(state),
                       'tool_version': VERSION, 'license_sha256': state['selected_agreement']['sha256'],
                       'agreement': dict(state['selected_agreement']), 'adapter': adapter_binding()}
+        if mode == 'adopt':
+            generation['adoption_date'] = state['adoption']['date']
         previous_generation = state['generations'].get(mode)
         if previous_generation is not None and previous_generation != generation:
             state['history'].append({'event': 'superseded_generation', 'at': now(), 'mode': mode,
@@ -934,10 +978,22 @@ def generate(root, mode='draft', write=False):
             'legal_assessment': 'not_performed', 'limit': LEGAL_LIMIT}
 
 
-def artifact_files(artifact, prefix=''):
+def artifact_files(artifact, prefix='', *, scanned_sizes=None):
     if prefix:
         prefix = relative(prefix).rstrip('/') + '/'
     entries = {}
+    scanned_sizes = scanned_sizes or {}
+    unverified_bytes = 0
+
+    def check_size(rel, size):
+        nonlocal unverified_bytes
+        if rel in scanned_sizes and size == scanned_sizes[rel]:
+            return
+        if size > MAX_FILE:
+            raise WorkflowError('ARTIFACT_UNSUPPORTED_FILE', [rel])
+        unverified_bytes += size
+        if unverified_bytes > 256 * 1024 * 1024:
+            raise WorkflowError('ARTIFACT_LIMIT_EXCEEDED')
     if artifact.is_dir():
         base = artifact
         if base.is_symlink():
@@ -948,7 +1004,6 @@ def artifact_files(artifact, prefix=''):
                 raise WorkflowError('ARTIFACT_SYMLINK')
         if not base.is_dir():
             raise WorkflowError('ARTIFACT_PREFIX_MISSING')
-        total = 0
         def walk_error(error):
             raise WorkflowError('ARTIFACT_READ_ERROR') from error
         for directory, dirs, names in os.walk(artifact, followlinks=False, onerror=walk_error):
@@ -962,32 +1017,31 @@ def artifact_files(artifact, prefix=''):
                 if not full_rel.startswith(prefix):
                     raise WorkflowError('ARTIFACT_OUTSIDE_PREFIX')
                 rel = relative(full_rel[len(prefix):])
-                if not p.is_file() or p.stat().st_size > MAX_FILE:
+                info = p.stat()
+                if not stat.S_ISREG(info.st_mode):
                     raise WorkflowError('ARTIFACT_UNSUPPORTED_FILE', [rel])
-                total += p.stat().st_size
-                if len(entries) >= MAX_FILES or total > 256 * 1024 * 1024:
+                if len(entries) >= MAX_FILES:
                     raise WorkflowError('ARTIFACT_LIMIT_EXCEEDED')
-                entries[relative(rel)] = digest(p.read_bytes())
+                check_size(rel, info.st_size)
+                entries[rel], _ = read_asset(p, rel, info)
     else:
         with zipfile.ZipFile(artifact) as archive:
             if len(archive.infolist()) > MAX_FILES:
                 raise WorkflowError('ARTIFACT_LIMIT_EXCEEDED')
-            total = 0
             for info in archive.infolist():
                 if info.is_dir():
                     continue
                 relative(info.filename)
-                if stat.S_ISLNK(info.external_attr >> 16) or info.file_size > MAX_FILE or info.flag_bits & 1:
+                if stat.S_ISLNK(info.external_attr >> 16) or info.flag_bits & 1:
                     raise WorkflowError('ARTIFACT_UNSUPPORTED_FILE')
                 if not info.filename.startswith(prefix):
                     raise WorkflowError('ARTIFACT_OUTSIDE_PREFIX')
                 rel = relative(info.filename[len(prefix):])
                 if rel in entries:
                     raise WorkflowError('ARTIFACT_DUPLICATE_PATH', [rel])
-                total += info.file_size
-                if total > 256 * 1024 * 1024:
-                    raise WorkflowError('ARTIFACT_LIMIT_EXCEEDED')
-                entries[rel] = digest(archive.read(info))
+                check_size(rel, info.file_size)
+                with archive.open(info) as stream:
+                    entries[rel] = hashlib.file_digest(stream, 'sha256').hexdigest()
     if len(entries) > MAX_FILES:
         raise WorkflowError('ARTIFACT_LIMIT_EXCEEDED')
     return entries
@@ -1009,14 +1063,27 @@ def verify(root, mode='adopt', artifact=None, prefix=''):
         actual = current_bytes(root, rel)
         if actual is None or digest(actual) != expected:
             issues.append({'code': 'GENERATED_FILE_MISSING_OR_EDITED', 'paths': [rel]})
+        elif mode == 'adopt' and rel == OUTPUT_BASE + 'PROJECT-RIGHTS.md' and state.get('adoption'):
+            date_confirmed = state['adoption']['date']
+            if 'adoption_date' in generation:
+                date_matches = generation['adoption_date'] == date_confirmed
+            else:
+                # Earlier format-3 records bind the date only through the verified rights statement.
+                date_matches = ('采用日期：' + date_confirmed).encode() in actual.split(b'\n')
+            if not date_matches:
+                issues.append({'code': 'GENERATION_STALE', 'paths': [rel]})
     if mode == 'adopt':
         issues.extend(blockers(state))
+        overlaps = scope_overlaps(root, state)
+        if overlaps:
+            issues.append({'code': 'ADOPTION_SCOPE_OVERLAP', 'paths': overlaps})
         if not adoption_valid(state):
             issues.append({'code': 'ADOPTION_NOT_CONFIRMED', 'paths': []})
     if artifact is not None:
         if mode != 'adopt':
             raise WorkflowError('DRAFT_IS_NOT_RELEASE_MATERIAL')
-        entries = artifact_files(artifact, prefix)
+        sizes = {p: item['size'] for p, item in state['snapshot']['files'].items()}
+        entries = artifact_files(artifact, prefix, scanned_sizes=sizes)
         expected = dict(generation['files'])
         for rel in state['snapshot']['files']:
             a = active_answer(state, rel)
@@ -1045,6 +1112,7 @@ def verify(root, mode='adopt', artifact=None, prefix=''):
 
 def verify_all(root, artifact=None, prefix=''):
     results, issues, expected, known, claimed = {}, [], {}, {}, {}
+    scanned_sizes = {}
     pending_units = []
     ids = unit_ids(root)
     if not ids:
@@ -1073,6 +1141,7 @@ def verify_all(root, artifact=None, prefix=''):
             expected.update(state['generations']['adopt']['files'])
             for path, item in state['snapshot']['files'].items():
                 known[path] = item['sha256']
+                scanned_sizes[path] = item['size']
                 answer = active_answer(state,path)
                 if answer.get('disposition') == 'selected':
                     if path in claimed:
@@ -1084,7 +1153,7 @@ def verify_all(root, artifact=None, prefix=''):
     if not results:
         issues.append({'code': 'NO_ADOPTED_GENERATIONS', 'paths': []})
     if artifact is not None:
-        entries = artifact_files(artifact,prefix)
+        entries = artifact_files(artifact, prefix, scanned_sizes=scanned_sizes)
         for path,wanted in expected.items():
             if entries.get(path)!=wanted:
                 issues.append({'code':'ARTIFACT_MISSING_OR_CHANGED','paths':[path]})

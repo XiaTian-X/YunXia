@@ -9,6 +9,9 @@ from yunxia.common import json_bytes, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 CURRENT_VERSION = '0.9.3-draft.2'
+# TemporaryDirectory cleanup must not race Git's detached housekeeping.
+TEST_REPO_CONFIG = (('maintenance.auto', 'false'), ('gc.autoDetach', 'false'),
+                    ('maintenance.autoDetach', 'false'), ('receive.autogc', 'false'))
 
 
 def copy_catalog(target):
@@ -16,7 +19,7 @@ def copy_catalog(target):
     target.mkdir(parents=True)
     subprocess.run(['git', 'init', '--quiet', '-b', 'main', str(target)], check=True)
     for key, value in (('user.name', 'Fixture maintainer'), ('user.email', 'fixture@example.test'),
-                       ('commit.gpgsign', 'false'), ('core.hooksPath', '/dev/null')):
+                       ('commit.gpgsign', 'false'), ('core.hooksPath', '/dev/null')) + TEST_REPO_CONFIG:
         subprocess.run(['git', '-C', str(target), 'config', key, value], check=True)
     write_repository(target)
     (target/'.gitignore').write_text('.yunxia-*\n')
@@ -67,7 +70,7 @@ def copy_tool(target):
     target.mkdir(parents=True)
     subprocess.run(['git', 'init', '--quiet', '-b', 'main', str(target)], check=True)
     for key, value in (('user.name', 'Fixture'), ('user.email', 'fixture@example.test'),
-                       ('commit.gpgsign', 'false'), ('core.hooksPath', '/dev/null')):
+                       ('commit.gpgsign', 'false'), ('core.hooksPath', '/dev/null')) + TEST_REPO_CONFIG:
         subprocess.run(['git', '-C', str(target), 'config', key, value], check=True)
     (target/'.gitignore').write_text('/repositories/\n/dist/\n.yunxia-*\n')
     for folder in ('skills', 'tooling/src', 'tooling/schemas'):

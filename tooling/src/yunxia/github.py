@@ -4,8 +4,11 @@ import base64
 import re
 import subprocess
 import tempfile
+from http.client import HTTPException
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
+from urllib.request import Request, build_opener
+from . import gitstore
 from .common import CatalogError, parse_json, valid_relative_path
 
 
@@ -31,6 +34,32 @@ class GitHub:
             raise CatalogError('GITHUB_REPOSITORY_INVALID')
         self.repository = repository
         self.base = 'repos/' + repository
+
+    def verify_origin(self, root):
+        result = gitstore.run(root, ['remote', 'get-url', 'origin'], False)
+        if result.returncode:
+            raise CatalogError('PUBLICATION_ORIGIN_MISMATCH')
+        origin = result.stdout.decode().strip()
+        # Git's scp-style SSH URL has no scheme. Parse its URI equivalent.
+        origin = re.sub(r'^git@github\.com:', 'ssh://git@github.com/', origin, flags=re.I)
+        try:
+            url = urlsplit(origin)
+            address = (url.scheme, url.hostname, url.port)
+            github = address in {('https', 'github.com', None), ('https', 'github.com', 443),
+                                 ('ssh', 'github.com', None), ('ssh', 'github.com', 22),
+                                 ('ssh', 'ssh.github.com', 443)}
+            path = url.path.removesuffix('/').casefold()
+            target = '/' + self.repository.casefold()
+            matches = github and not url.query and not url.fragment and path in (target, target + '.git')
+        except ValueError:
+            matches = False
+        if not matches:
+            raise CatalogError('PUBLICATION_ORIGIN_MISMATCH', [self.repository])
+
+    def require_public_repository(self):
+        record = self.api(self.base)
+        if not isinstance(record, dict) or record.get('visibility') != 'public':
+            raise CatalogError('PUBLICATION_REPOSITORY_NOT_PUBLIC', [self.repository])
 
     def api(self, endpoint, method='GET', payload=None, missing=False, binary=False):
         command = ['gh', 'api', '--hostname', 'github.com', '--method', method, endpoint]
@@ -154,6 +183,17 @@ class GitHub:
     def download(self, asset):
         validate_asset(asset)
         return self.api(self.base + f"/releases/assets/{asset['id']}", binary=True)
+
+    def download_public(self, asset):
+        validate_asset(asset)
+        url = f"https://api.github.com/{self.base}/releases/assets/{asset['id']}"
+        request = Request(url, headers={'Accept': 'application/octet-stream', 'User-Agent': 'YunXia'})
+        # Use a fresh opener without gh credentials, cookies or application auth handlers.
+        try:
+            with build_opener().open(request, timeout=30) as response:
+                return response.read()
+        except (OSError, HTTPException):
+            raise CatalogError('PUBLICATION_PUBLIC_DOWNLOAD_FAILED', [asset['name']]) from None
 
     def upload(self, tag, name, content):
         with tempfile.TemporaryDirectory(prefix='yunxia-upload-') as folder:

@@ -169,8 +169,47 @@ def load_catalog(root, locations=None, adapter_data=None):
     return catalog
 
 
-def _verify_remote_history(path, row):
-    """An explicit fetch must check retention on the remote, not cached refs."""
+def _remote_refs(path, row):
+    result = gitstore.run(path, ['ls-remote', '--', row['repository'],
+                                 'refs/heads/*', 'refs/tags/*'], False)
+    if result.returncode:
+        raise CatalogError('SOURCE_REMOTE_UNAVAILABLE', [row['id']])
+    refs = {}
+    for line in result.stdout.splitlines():
+        oid, _, ref = line.partition(b'\t')
+        if not ref or ref in refs or not re.fullmatch(rb'[0-9a-f]{40}|[0-9a-f]{64}', oid):
+            raise CatalogError('SOURCE_REMOTE_REFS_INVALID', [row['id']])
+        refs[ref] = oid.decode('ascii')
+    return refs
+
+
+def _verify_remote_commit(path, row, refs, commit):
+    """Use the advertised branches and tags, including ancestors of their tips."""
+    tips = {refs.get(ref + b'^{}', oid): ref
+            for ref, oid in refs.items() if not ref.endswith(b'^{}')}
+    if commit in tips:
+        return
+    missing = []
+    for tip, ref in tips.items():
+        if gitstore.run(path, ['merge-base', '--is-ancestor', commit, tip], False).returncode == 0:
+            return
+        if gitstore.run(path, ['cat-file', '-e', tip], False).returncode:
+            missing.append((tip, ref))
+    # A maintainer may have the proposed commit but not a newer upstream tip.
+    # Obtain just those objects without updating local refs or the working tree.
+    if missing:
+        result = gitstore.run(path, ['fetch', '--no-tags', '--no-write-fetch-head',
+                                     '--no-recurse-submodules', '--', row['repository'],
+                                     *(ref for _, ref in missing)], False)
+        if result.returncode:
+            raise CatalogError('SOURCE_REMOTE_UNAVAILABLE', [row['id']])
+        if any(gitstore.run(path, ['merge-base', '--is-ancestor', commit, tip], False).returncode == 0
+               for tip, _ in missing):
+            return
+    raise CatalogError('SOURCE_COMMIT_REMOTE_UNREACHABLE', [row['id'], commit])
+
+
+def _verify_remote_history(path, row, refs):
     marker = validate_repository(parse_json(gitstore.read_blob(path, row['commit'], 'repository.json')))
     if marker['migration'] is None:
         return
@@ -181,40 +220,27 @@ def _verify_remote_history(path, row):
             or gitstore.run(path, ['check-ref-format', retained['ref']], False).returncode
             or not isinstance(retained['commit'], str) or not gitstore.OID.fullmatch(retained['commit'])):
         raise CatalogError('MIGRATION_FORMAT', [marker['migration']])
-    result = gitstore.run(path, ['ls-remote', '--refs', '--', row['repository'], retained['ref']], False)
-    if result.returncode:
-        raise CatalogError('SOURCE_HISTORY_REMOTE_UNAVAILABLE', [row['id'], retained['ref']])
-    matches = [fields[0] for line in result.stdout.decode().splitlines()
-               if len(fields := line.split()) == 2 and fields[1] == retained['ref']]
-    if not matches:
+    actual = refs.get(retained['ref'].encode())
+    if actual is None:
         raise CatalogError('SOURCE_HISTORY_REMOTE_MISSING', [row['id'], retained['ref']])
-    if matches != [retained['commit']]:
+    if actual != retained['commit']:
         raise CatalogError('SOURCE_HISTORY_REMOTE_CHANGED', [row['id'], retained['ref']])
 
 
-def _verify_remote_tags(path, row, catalog):
-    """A cached local tag is not evidence that a fresh clone can resolve it."""
+def _verify_remote_assets(path, row, catalog, refs):
+    """A fresh clone must be able to resolve every registry source."""
     expected = {'refs/tags/' + entry['source']['tag']: entry['source']['commit']
                 for entry in catalog.entries if entry['source']['tag'] is not None}
-    if not expected:
-        return
-    patterns = [pattern for name in sorted(expected) for pattern in (name, name + '^{}')]
-    result = gitstore.run(path, ['ls-remote', '--tags', '--', row['repository'], *patterns], False)
-    if result.returncode:
-        raise CatalogError('SOURCE_TAG_REMOTE_UNAVAILABLE', [row['id']])
-    refs = {}
-    for line in result.stdout.decode().splitlines():
-        fields = line.split()
-        if len(fields) == 2:
-            oid, name = fields
-            if name in refs:
-                raise CatalogError('SOURCE_TAG_REMOTE_CHANGED', [row['id'], name])
-            refs[name] = oid
     for name, commit in expected.items():
-        if name not in refs:
+        ref = name.encode()
+        if ref not in refs:
             raise CatalogError('SOURCE_TAG_REMOTE_MISSING', [row['id'], name])
-        if refs.get(name + '^{}', refs[name]) != commit:
+        if refs.get(ref + b'^{}', refs[ref]) != commit:
             raise CatalogError('SOURCE_TAG_REMOTE_CHANGED', [row['id'], name])
+    untagged = {entry['source']['commit'] for entry in catalog.entries
+                if entry['source']['tag'] is None}
+    for commit in sorted(untagged - {row['commit']}):
+        _verify_remote_commit(path, row, refs, commit)
 
 
 def fetch(root, source_id=None, locations=None):
@@ -237,9 +263,11 @@ def fetch(root, source_id=None, locations=None):
             if gitstore.run(path, ['rev-parse', '--is-shallow-repository']).stdout.strip() == b'true':
                 args.append('--unshallow')
             gitstore.run(path, args + ['origin', '+refs/heads/*:refs/remotes/origin/*'])
-        _verify_remote_history(path, row)
+        refs = _remote_refs(path, row)
+        _verify_remote_commit(path, row, refs, row['commit'])
+        _verify_remote_history(path, row, refs)
         catalog = _catalog(root, row, locations)
-        _verify_remote_tags(path, row, catalog)
+        _verify_remote_assets(path, row, catalog, refs)
         branch = gitstore.run(path, ['symbolic-ref', '--quiet', '--short', 'HEAD'], False)
         results.append({'id':row['id'], 'path':str(path), 'commit':row['commit'], 'created':created,
                         'working_head':gitstore.head(path),
@@ -265,6 +293,10 @@ def pin(root, source_id, commit, locations=None):
     path = source_path(root, source_id, locations)
     if gitstore.run(path, ['merge-base', '--is-ancestor', row['commit'], commit], False).returncode:
         raise CatalogError('SOURCE_NONFASTFORWARD', [source_id])
+    refs = _remote_refs(path, candidate)
+    _verify_remote_commit(path, candidate, refs, commit)
+    _verify_remote_history(path, candidate, refs)
+    _verify_remote_assets(path, candidate, new, refs)
     old_versions = {(e['agreement_id'], e['version']):e for e in old.entries}
     new_versions = {(e['agreement_id'], e['version']):e for e in new.entries}
     if not old_versions.keys() <= new_versions.keys():

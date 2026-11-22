@@ -1,8 +1,10 @@
 import copy
 import json
+import os
 from pathlib import Path
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -31,6 +33,63 @@ class Units(unittest.TestCase):
             w.select_agreement(self.root,'yunxia-license',version)
             answer={'confirmed_by':'fixture','basis':'private evidence','identity':{'project_name':'fixture','licensor':'fixture author','role':'author'},'delivery':{'audience':'users','description':'source directory'},'assets':[{'paths':[path] if isinstance(path,str) else path,'origin':'human','disposition':'selected','basis':'fixture source'}],'adoption':{'authorized':True,'accept_draft':True,'date':'2026-10-25','snapshot_id':snapshot['snapshot_id'],'agreement':ref}}
             w.answer(self.root,answer);w.generate(self.root,'adopt',True)
+
+    def project_cli(self, unit, *args, expected=0):
+        result = subprocess.run(
+            [sys.executable, '-B', str(ROOT/'tooling/yunxia.py'), 'project', '--root', str(self.root),
+             '--unit', unit, *args], text=True, capture_output=True,
+            env=dict(os.environ, YUNXIA_CATALOG_ROOT=str(self.catalog_root),
+                     YUNXIA_ADAPTERS_PATH=str(self.catalog_root/'adapters.json')))
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def adoption_input(self, unit, date):
+        with w.using_unit(unit):
+            adoption = w.load_state(self.root)['adoption']
+        payload = {k: adoption[k] for k in ('authorized', 'accept_draft', 'snapshot_id', 'agreement')}
+        payload['date'] = date
+        path = Path(self.temp.name)/'answer.json'
+        path.write_text(json.dumps({'confirmed_by': 'fixture', 'basis': 'explicit correction', 'adoption': payload}))
+        return str(path)
+
+    def test_restoring_a_transferred_path_rechecks_historical_answers_before_adoption(self):
+        (self.root/'src/b.py').write_text('print(2)\n')
+        self.adopt('code', 'src', ['src/a.py', 'src/b.py'])
+        with w.using_unit('code'):
+            w.set_scope(self.root, ['src/a.py'])
+            w.scan(self.root)
+        self.adopt('moved', 'src/b.py', 'src/b.py', '0.9.2-draft.1')
+        with w.using_unit('code'):
+            w.set_scope(self.root, ['src'])
+            w.scan(self.root)
+        answer = self.adoption_input('code', '2026-10-25')
+        before = (self.root/'.yunxia/units/code/state.json').read_bytes()
+        for args in [('answer', '--input', answer), ('generate', '--mode', 'adopt', '--write')]:
+            with self.subTest(command=args[0]):
+                result = self.project_cli('code', *args, expected=2)
+                self.assertEqual((result['error'], result['paths']), ('ADOPTION_SCOPE_OVERLAP', ['src/b.py']))
+        self.assertEqual((self.root/'.yunxia/units/code/state.json').read_bytes(), before)
+        result = self.project_cli('code', 'verify', expected=2)
+        self.assertIn({'code': 'ADOPTION_SCOPE_OVERLAP', 'paths': ['src/b.py']}, result['issues'])
+
+    def test_corrected_adoption_date_invalidates_current_and_legacy_material(self):
+        self.adopt('main', 'src', 'src/a.py')
+        with w.using_unit('main'):
+            state_path = self.root/w.STATE
+            state = w.load_state(self.root)
+        state['generations']['adopt'].pop('adoption_date')
+        state_path.write_bytes(w.encoded(state))
+        self.assertTrue(self.project_cli('main', 'verify')['structure_valid'])
+        for date in ('2026-10-26', '2026-10-27'):
+            with self.subTest(date=date):
+                self.project_cli('main', 'answer', '--input', self.adoption_input('main', date))
+                result = self.project_cli('main', 'verify-all', expected=2)
+                self.assertFalse(result['all_units_ready'])
+                self.assertIn({'code': 'GENERATION_STALE', 'paths': ['PROJECT-RIGHTS.md']},
+                              result['units']['main']['issues'])
+                self.project_cli('main', 'generate', '--mode', 'adopt', '--write')
+                self.assertIn('采用日期：' + date, (self.root/'PROJECT-RIGHTS.md').read_text().splitlines())
+                self.assertTrue(self.project_cli('main', 'verify')['structure_valid'])
 
     def test_two_units_have_separate_scopes_outputs_and_version_bindings(self):
         self.adopt('code','src','src/a.py')

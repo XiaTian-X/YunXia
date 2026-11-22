@@ -1,4 +1,5 @@
 import copy
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -25,6 +26,9 @@ class FakeGitHub:
     def verify_registry(self, commit, path, expected):
         if self.pushed.get((commit,path))!=expected:raise CatalogError('PUBLICATION_REGISTRY_NOT_PUSHED')
 
+    def require_public_repository(self):
+        pass
+
     def ensure_tag(self, tag, commit):
         if tag in self.tags and self.tags[tag]!=commit:raise CatalogError('PUBLICATION_TAG_CONFLICT')
         self.tags[tag]=commit
@@ -45,6 +49,11 @@ class FakeGitHub:
     def assets(self, release):return [{'id':i,'name':name} for i,name in enumerate(self.contents,1)]
     def download(self, asset):return self.contents[list(self.contents)[asset['id']-1]]
 
+    def download_public(self, asset):
+        if self.current['draft']:
+            raise CatalogError('PUBLICATION_PUBLIC_DOWNLOAD_FAILED')
+        return self.download(asset)
+
     def upload(self, tag, name, content):
         if name in self.contents:raise AssertionError('An existing asset must never be replaced')
         self.contents[name]=content;self.uploaded+=1
@@ -62,6 +71,7 @@ class PublicationRecovery(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name)/'repo';self.root.mkdir()
         subprocess.run(['git','init','-q',str(self.root)],check=True)
+        gitstore.run(self.root, ['remote', 'add', 'origin', 'https://github.com/fixture/repository.git'])
         for key,value in [('user.name','Fixture'),('user.email','fixture@example.test'),('commit.gpgsign','false'),('core.hooksPath','/dev/null')]:
             subprocess.run(['git','-C',str(self.root),'config',key,value],check=True)
         write_repository(self.root)
@@ -102,6 +112,42 @@ class PublicationRecovery(unittest.TestCase):
         git_commit(self.root)
         self.error('PUBLICATION_REGISTRY_NOT_PUSHED',self.publish)
         self.assertEqual((self.backend.created,self.backend.uploaded,self.backend.published),(0,0,0))
+
+    def test_wrong_origin_does_not_reserve_version(self):
+        gitstore.run(self.root, ['remote', 'set-url', 'origin', 'https://github.com/fixture/other.git'])
+        self.error('PUBLICATION_ORIGIN_MISMATCH', self.prepare)
+        self.assertFalse(self.path.exists())
+        self.assertIsNone(gitstore.tag_commit(self.root, 'fixture/v1.0.0'))
+        gitstore.run(self.root, ['remote', 'set-url', 'origin', 'git@github.com:Fixture/Repository.git'])
+        self.assertEqual(self.prepare()['status'], 'prepared')
+
+    def test_private_repository_does_not_create_tag_or_release(self):
+        self.prepare(); self.push()
+        self.backend.tags.pop('fixture/v1.0.0')
+        with patch.object(self.backend, 'require_public_repository',
+                          side_effect=CatalogError('PUBLICATION_REPOSITORY_NOT_PUBLIC')):
+            self.error('PUBLICATION_REPOSITORY_NOT_PUBLIC', self.publish)
+        self.assertNotIn('fixture/v1.0.0', self.backend.tags)
+        self.assertEqual(self.backend.created, 0)
+
+    def test_public_download_required_before_receipt_and_on_reverification(self):
+        self.prepare(); self.push()
+        before = self.path.read_bytes()
+        with patch.object(self.backend, 'download_public', side_effect=CatalogError('PUBLICATION_PUBLIC_DOWNLOAD_FAILED')):
+            self.error('PUBLICATION_PUBLIC_DOWNLOAD_FAILED', self.publish)
+        self.assertFalse(self.backend.current['draft'])
+        self.assertEqual(self.path.read_bytes(), before)
+        with patch.object(self.backend, 'download_public', return_value=b'wrong public bytes'):
+            self.error('PUBLICATION_ASSET_CONFLICT', self.publish)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertTrue(self.publish()['delivery_verified'])
+        self.push()
+        self.assertEqual((self.backend.created, self.backend.uploaded, self.backend.published), (1, 1, 1))
+        completed = self.path.read_bytes()
+        with patch.object(self.backend, 'download_public', return_value=b'wrong public bytes'):
+            self.error('PUBLICATION_ASSET_CONFLICT',
+                       lambda: life.verify_publication(self.root, 'fixture', '1.0.0', self.backend))
+        self.assertEqual(self.path.read_bytes(), completed)
 
     def test_remote_publication_is_idempotent_and_final_receipt_must_be_pushed(self):
         self.prepare();self.push();result=self.publish()
@@ -294,6 +340,22 @@ class PublicationRecovery(unittest.TestCase):
         self.assertEqual(Catalog(self.root).select('fixture','1.0.0')['withdrawal'],decision)
 
 class GitHubTransport(unittest.TestCase):
+    def test_repository_visibility_and_anonymous_asset_download(self):
+        from yunxia.github import GitHub
+        backend = GitHub('fixture/repository')
+        with patch.object(backend, 'api', return_value={'visibility': 'private'}):
+            with self.assertRaises(CatalogError) as caught:
+                backend.require_public_repository()
+            self.assertEqual(caught.exception.code, 'PUBLICATION_REPOSITORY_NOT_PUBLIC')
+        with patch('yunxia.github.build_opener') as opener, patch.object(backend, 'api') as authenticated:
+            opener.return_value.open.return_value = io.BytesIO(b'public asset')
+            self.assertEqual(backend.download_public({'id': 12, 'name': 'fixture.zip'}), b'public asset')
+            request = opener.return_value.open.call_args.args[0]
+            self.assertEqual(request.full_url, 'https://api.github.com/repos/fixture/repository/releases/assets/12')
+            self.assertEqual(request.get_header('Accept'), 'application/octet-stream')
+            self.assertIsNone(request.get_header('Authorization'))
+            authenticated.assert_not_called()
+
     def test_transport_pins_host_and_rejects_invalid_response_shapes(self):
         from yunxia.github import GitHub
         backend=GitHub('fixture/repository')

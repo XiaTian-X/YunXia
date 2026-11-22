@@ -60,7 +60,7 @@ def prepare(root, aid, candidate, version, method, channel, decision):
         channel=str(destination)
     elif method == 'github-release':
         from .github import GitHub
-        GitHub(channel)  # Validate the explicit repository name without connecting.
+        GitHub(channel).verify_origin(root)
     else: raise CatalogError('PUBLICATION_CHANNEL_INVALID')
     path=life.record_path(root,aid,version)
     previous=read_json(path) if path.exists() else None
@@ -129,7 +129,7 @@ def publish_local(root, aid, candidate, version, destination, decision):
     return {'released':reference(record),'delivery_verified':True,'channel':str(target)}
 
 
-def _remote_assets(backend, release, expected, allow_missing=False):
+def _remote_assets(backend, release, expected, allow_missing=False, *, public=False):
     from .github import validate_asset
     assets=backend.assets(release)
     if not isinstance(assets,list):raise CatalogError('GITHUB_RESPONSE_INVALID')
@@ -142,7 +142,7 @@ def _remote_assets(backend, release, expected, allow_missing=False):
     missing=set(expected)-set(by_name)
     if missing and not allow_missing:raise CatalogError('PUBLICATION_ASSET_MISSING',sorted(missing))
     for name,asset in by_name.items():
-        content=backend.download(asset)
+        content=backend.download_public(asset) if public else backend.download(asset)
         if not isinstance(content,bytes):raise CatalogError('GITHUB_RESPONSE_INVALID')
         if sha256(content)!=expected[name]:raise CatalogError('PUBLICATION_ASSET_CONFLICT',[name])
     return missing
@@ -214,6 +214,7 @@ def publish_github(root, aid, candidate, version, repository, decision, backend=
     backend=backend or GitHub(repository)
     record,files=prepare(root,aid,candidate,version,'github-release',repository,decision)
     _committed_registry(root,record,backend)
+    backend.require_public_repository()
     tag,commit=record['source']['tag'],record['source']['commit']
     backend.ensure_tag(tag,commit)
     release=backend.release(tag)
@@ -241,7 +242,7 @@ def publish_github(root, aid, candidate, version, repository, decision, backend=
     if release['draft'] is not False:raise CatalogError('PUBLICATION_NOT_PUBLIC')
     if release['tag_name']!=tag or release['id']!=release_id:raise CatalogError('PUBLICATION_RELEASE_CONFLICT')
     if backend.tag_commit(tag)!=commit:raise CatalogError('PUBLICATION_TAG_CONFLICT')
-    _remote_assets(backend,release,expected)
+    _remote_assets(backend,release,expected,public=True)
     receipt=_receipt(record,expected,release['id'],release.get('html_url',''))
     _complete(root,record,receipt)
     return {'released':reference(record),'delivery_verified':True,'channel':repository,
@@ -265,11 +266,12 @@ def verify_publication(root, aid, version, backend=None):
         return {'publication_verified':True,'channel':pub['channel']}
     backend=backend or GitHub(pub['channel'])
     _committed_registry(root,record,backend)
+    backend.require_public_repository()
     tag=record['source']['tag'];release=backend.release(tag)
     if release is None:raise CatalogError('PUBLICATION_NOT_PUBLIC')
     validate_release(release)
     if release['tag_name']!=tag or release.get('id')!=pub['receipt']['release_id'] or release.get('draft') is not False:
         raise CatalogError('PUBLICATION_NOT_PUBLIC')
     if backend.tag_commit(tag)!=record['source']['commit']:raise CatalogError('PUBLICATION_TAG_CONFLICT')
-    _remote_assets(backend,release,pub['assets'])
+    _remote_assets(backend,release,pub['assets'],public=True)
     return {'publication_verified':True,'registry_sync_verified':True,'channel':pub['channel']}

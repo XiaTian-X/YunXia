@@ -23,6 +23,7 @@ class ProtocolRepositoryCatalog(unittest.TestCase):
         self.root=Path(self.temp.name)/'protocols'
         self.root.mkdir()
         self.git('init','-q','-b','main')
+        self.git('remote','add','origin','https://github.com/fixture/repository.git')
         self.git('config','user.name','Fixture maintainer')
         self.git('config','user.email','fixture@example.test')
         self.git('config','commit.gpgsign','false')

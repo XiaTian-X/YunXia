@@ -269,6 +269,44 @@ class YunXiaWorkflow(unittest.TestCase):
         self.assertTrue({'requirement_not_parsed', 'unsupported_dependency_manifest', 'container_contents_not_inspected'} <= reasons)
         self.assertFalse(yx.load_state(self.root)['answers'])
 
+    def test_uninspected_slide_deck_and_pnpm_lock_are_reported(self):
+        with zipfile.ZipFile(self.root/'slides.pptx', 'w') as deck:
+            deck.writestr('ppt/media/image1.png', b'fixture')
+        self.write('pnpm-lock.yaml', 'lockfileVersion: "9.0"\n')
+        result = yx.scan(self.root, persist=False)
+        issues = {(i['path'], i['reason']) for i in result['coverage_issues']}
+        self.assertIn(('slides.pptx', 'container_contents_not_inspected'), issues)
+        self.assertIn(('pnpm-lock.yaml', 'unsupported_dependency_manifest'), issues)
+
+    def test_large_weight_is_bound_and_verified_across_delivery_formats(self):
+        path = self.root/'weights.safetensors'
+        with path.open('wb') as stream:
+            stream.truncate(yx.MAX_FILE + 1)
+        scan = self.scan()
+        facts = self.facts(['src/main.py', path.name])
+        facts['adoption'] = {'authorized': True, 'accept_draft': True, 'date': '2026-11-22',
+                             'snapshot_id': scan['snapshot_id']}
+        self.answer(facts)
+        self.generate('adopt')
+        delivery = Path(self.temp.name)/'delivery'
+        shutil.copytree(self.root, delivery, ignore=shutil.ignore_patterns('.yunxia'))
+        self.assertTrue(yx.verify(self.root, artifact=delivery)['structure_valid'])
+        archive = Path(self.temp.name)/'delivery.zip'
+        def bundle():
+            with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED) as out:
+                for item in delivery.rglob('*'):
+                    if item.is_file():
+                        out.write(item, item.relative_to(delivery))
+        bundle()
+        self.assertTrue(yx.verify_all(self.root, artifact=archive)['all_units_ready'])
+        with (delivery/path.name).open('r+b') as stream:
+            stream.write(b'X')
+        bundle()
+        result = yx.verify_all(self.root, artifact=archive)
+        self.assertIn({'code':'ARTIFACT_MISSING_OR_CHANGED','paths':[path.name]}, result['issues'])
+        (delivery/path.name).rename(delivery/'unscanned.bin')
+        self.assert_error('ARTIFACT_UNSUPPORTED_FILE', yx.verify, self.root, 'adopt', delivery)
+
     def test_unknown_facts_stay_pending(self):
         self.scan()
         payload = self.facts()
