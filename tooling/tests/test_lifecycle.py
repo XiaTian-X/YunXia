@@ -66,10 +66,11 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(second['latest'], second['released'])
         self.assertEqual({p.name: p.read_bytes() for p in latest.iterdir()},
                          {p.name: p.read_bytes() for p in delivery.iterdir()})
+        manifest_stat = (latest / 'manifest.json').stat()
         retry = life.publish(self.root, 'fixture', '1.0.0-rc.1', '1.0.0',
                              Path(self.temp.name) / 'delivery', self.decision())
         self.assertEqual(retry['latest'], second['released'])
-        self.assertFalse(retry['latest_updated'])
+        self.assertEqual((latest / 'manifest.json').stat().st_ino, manifest_stat.st_ino)
         withdrawal = {'date': '2026-11-22', 'confirmed_by': 'Fixture', 'reason': 'Fictional test only'}
         self.assertEqual(life.withdraw(self.root, 'fixture', '2.0.0', withdrawal)['latest'], first['released'])
         self.assertEqual(json.loads((latest / 'manifest.json').read_bytes())['agreement'], first['released'])
@@ -103,6 +104,8 @@ class Lifecycle(unittest.TestCase):
         code, copied = command('sync-latest')
         self.assertEqual(code, 0)
         self.assertEqual(copied['latest'], result['released'])
+        self.assertTrue(copied['latest_updated'])
+        self.assertEqual(command('sync-latest'), (0, dict(copied, latest_updated=False)))
         self.assertEqual(record.read_bytes(), completed)
         withdrawal = {'date': '2026-11-22', 'confirmed_by': 'Fixture', 'reason': 'Test only'}
         decision.write_text(json.dumps(withdrawal))

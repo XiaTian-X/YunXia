@@ -121,7 +121,8 @@ def _complete(root, record, receipt):
 def sync_after_decision(root, aid, result):
     """Report the recorded publication or withdrawal even if latest needs a retry."""
     try:
-        return {**result, **sync_latest(root, aid)}
+        latest = sync_latest(root, aid)['latest']
+        return {**result, 'latest': latest}
     except CatalogError as exc:
         cause = {'error': exc.code, 'paths': exc.paths}
     except (OSError, KeyboardInterrupt) as exc:
