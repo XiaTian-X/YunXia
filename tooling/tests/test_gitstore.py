@@ -28,6 +28,29 @@ class GitObjects(unittest.TestCase):
     def git(self,*args):
         return subprocess.run(['git','-C',str(self.root),*args],check=True,capture_output=True).stdout
 
+    def test_reservation_and_legacy_tags_use_the_configured_global_identity(self):
+        self.git('config', '--unset', 'user.name')
+        self.git('config', '--unset', 'user.email')
+        self.git('config', 'user.useConfigOnly', 'true')
+        config = self.root / 'fixture-gitconfig'
+        config.write_text('[user]\n name = Fixture Global\n email = global@example.test\n')
+        new = 'fixture/v2026.11.22-draft.1'
+        old = 'fixture/vhistorical'
+        env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_') and k != 'EMAIL'}
+        env.update(GIT_CONFIG_GLOBAL=str(config), GIT_CONFIG_NOSYSTEM='1')
+        with patch.dict(os.environ, env, clear=True):
+            self.assertEqual(g.create_intent_tag(self.root, new, self.commit, 'Fixture intent'),
+                             (self.commit, 'Fixture intent'))
+            g.ensure_tag(self.root, old, self.commit)
+            config.unlink()
+            self.assertEqual(g.create_intent_tag(self.root, new, self.commit, 'Fixture intent'),
+                             (self.commit, 'Fixture intent'))
+            with self.assertRaisesRegex(CatalogError, 'GIT_TAGGER_IDENTITY_REQUIRED'):
+                g.create_intent_tag(self.root, 'fixture/vnext', self.commit, 'Fixture intent')
+        for tag in (new, old):
+            tagger = self.git('for-each-ref', '--format=%(taggername) %(taggeremail)', 'refs/tags/' + tag)
+            self.assertEqual(tagger.strip(), b'Fixture Global <global@example.test>')
+
     def test_raw_committed_bytes_ignore_worktree_and_checkout_filters(self):
         (self.root/'nested/text.txt').write_bytes(b'changed')
         self.git('config','core.autocrlf','true')

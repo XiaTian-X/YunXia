@@ -168,7 +168,7 @@ def validate_supports(data):
 
 
 class Catalog:
-    def __init__(self, root=None, *, commit=None, adapter_data=None):
+    def __init__(self, root=None, *, commit=None, adapter_data=None, validate_calendar_upgrade=False):
         self.root = Path(root) if root is not None else default_root()
         self.inputs, self.blobs, self.entries, self.recommended_by_agreement = {}, {}, [], {}
         self._blob_cache = {}
@@ -178,6 +178,7 @@ class Catalog:
         self._tree = None
         self.history_roots = []
         self.repository = None
+        self._enforce_calendar = False
         self.migration = None
         if not self.root.is_dir() or self.root.is_symlink(): raise CatalogError('CATALOG_PATH_INVALID')
         self.bundled = commit is None and (self.root/'BUNDLE.json').exists()
@@ -204,6 +205,7 @@ class Catalog:
             if not self._is_file('repository.json'):
                 raise CatalogError('PROTOCOL_REPOSITORY_REQUIRED', ['repository.json'])
             self.repository = validate_repository(self._json('repository.json'))
+            self._enforce_calendar = validate_calendar_upgrade or self.repository.get('versioning') == calendar_policy.POLICY
             self._control_history('repository.json', self.repository)
             self._migration_history()
             if adapter_data is None: adapter_data={'format_version':1,'supported':[]}
@@ -223,7 +225,7 @@ class Catalog:
             m=self._json(rel)
             if not isinstance(m,dict) or not {'agreement_id','name','kind','recommended'}<=m.keys() or m['agreement_id']!=folder.name or not all(isinstance(m[k],str) and m[k].strip() for k in ('name','kind')):
                 raise CatalogError('AGREEMENT_FORMAT',[rel])
-            if not self.bundled and self.repository.get('versioning') == calendar_policy.POLICY:
+            if self._enforce_calendar:
                 calendar_policy.validate_target(self.root, folder.name, m.get('target_version'), self._head)
             identities.add(m['agreement_id']);self.agreements[rel]=m
             if m.get('base') is not None:
@@ -537,7 +539,7 @@ class Catalog:
         transitions={'imported-draft':{'imported-draft'},'fixed-draft':{'fixed-draft'},'candidate':{'candidate'},'prepared':{'prepared','released'},'released':{'released'}}
         # Grandfather only versions that actually existed before the repository
         # opted in. Pointing a new record at an old source commit is insufficient.
-        legacy_proof_needed = self.repository.get('versioning') == calendar_policy.POLICY and 'fixed_at' not in m['source']
+        legacy_proof_needed = self._enforce_calendar and 'fixed_at' not in m['source']
         for commit in commits:
             try:baseline=parse_json(gitstore.read_blob(self.root,commit,rel).decode('utf-8'))
             except CatalogError as error:
@@ -658,10 +660,8 @@ class Catalog:
                 delivered = calendar_versions.instant(receipt['delivered_at'], code='PUBLICATION_DELIVERY_DATE_INVALID', paths=[rel])
                 verified = calendar_versions.instant(receipt['verified_at'], code='PUBLICATION_DELIVERY_DATE_INVALID', paths=[rel])
                 fixed = calendar_versions.instant(m['source']['fixed_at'], code='CALENDAR_SOURCE_INVALID', paths=[rel])
-                if p['method'] == 'github-release' and delivered.microsecond == 0:
-                    # The channel reports whole seconds, including the freeze second.
-                    fixed = fixed.replace(microsecond=0)
-                if calendar_versions.day(delivered) != m['version'] or not fixed <= delivered <= verified:
+                if (calendar_versions.day(delivered) != m['version'] or
+                        not calendar_versions.delivery_times_in_order(fixed, delivered, verified, p['method'])):
                     raise CatalogError('PUBLICATION_DELIVERY_DATE_INVALID', [rel])
             if p['method']=='github-release' and (type(receipt['release_id']) is not int or receipt['release_id']<=0):raise CatalogError('RELEASE_PUBLICATION_REQUIRED',[rel])
             if p['method']=='verified-local-directory' and receipt['release_id'] is not None:raise CatalogError('RELEASE_PUBLICATION_REQUIRED',[rel])

@@ -13,6 +13,14 @@ def now():
     return datetime.now(timezone.utc)
 
 
+def delivery_times_in_order(frozen, delivered, verified, method):
+    """Allow GitHub's whole-second precision only for the channel observation."""
+    earliest = frozen
+    if method == 'github-release' and delivered.microsecond == 0:
+        earliest = frozen.replace(microsecond=0)
+    return frozen <= verified and earliest <= delivered <= verified
+
+
 def instant(value, *, code='CALENDAR_TIME_INVALID', paths=None):
     try:
         stamp = datetime.fromisoformat(value)

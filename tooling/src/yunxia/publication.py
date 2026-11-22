@@ -1,8 +1,10 @@
 """Publication intents and receipts; retries verify existing side effects."""
 import copy
+from contextlib import nullcontext
 from datetime import date, datetime, timezone
 import io
 import json
+import os
 from pathlib import Path
 import zipfile
 from . import VERSION, calendar_policy, calendar_versions, gitstore
@@ -119,12 +121,80 @@ def _release_number(entry, catalog, requested, reservations, for_delivery):
 
 def prepare(root, aid, candidate, version, method, channel, decision, *, for_delivery=False):
     if calendar_policy.enabled(root):
-        common = gitstore.run(root, ['rev-parse','--path-format=absolute','--git-common-dir']).stdout
-        guard = Path(common.decode().rstrip('\n'))/'.yunxia-publication.guard'
+        guard = _common_dir(root)/'.yunxia-publication.guard'
         # Different worktrees share tags, including reservations for other civil days.
         with exclusive_guard(guard, code='MAINTENANCE_LOCKED'):
             return _prepare(root, aid, candidate, version, method, channel, decision, for_delivery)
     return _prepare(root, aid, candidate, version, method, channel, decision, for_delivery)
+
+
+def _common_dir(root):
+    path = gitstore.run(root, ['rev-parse','--path-format=absolute','--git-common-dir']).stdout
+    return Path(os.fsdecode(path.removesuffix(b'\n')))
+
+
+def _delivery_guard(root, aid):
+    if not calendar_policy.enabled(root):
+        return nullcontext()
+    gitstore.validate_tag(f'{aid}/v0')
+    return exclusive_guard(_common_dir(root)/f'.yunxia-delivery-{aid}.guard', code='MAINTENANCE_LOCKED')
+
+
+def _linked_checkouts(root):
+    common = _common_dir(root)
+    trees = gitstore.run(root, ['worktree', 'list', '--porcelain', '-z']).stdout
+    for tree in trees.split(b'\0\0'):
+        fields = tree.split(b'\0')
+        if not fields[0].startswith(b'worktree ') or b'bare' in fields or any(
+                field.startswith(b'prunable') for field in fields):
+            continue
+        checkout = Path(os.fsdecode(fields[0][len(b'worktree '):]))
+        if checkout != root and (checkout/'.git').exists() and _common_dir(checkout) == common:
+            yield checkout
+
+
+def _known_completion(root, record):
+    """Recover the original receipt from a linked checkout or a retained branch."""
+    if 'fixed_at' not in record['source']:
+        return record
+    aid, version = record['agreement_id'], record['version']
+    rel = f'registry/{aid}/{version}.json'
+    prepared = _prepared_record(record)
+    known = record
+
+    def consider(value, checkout, commit=None):
+        nonlocal known
+        if not isinstance(value, dict) or value.get('status') != 'released' or value == known:
+            return
+        # Only a well-formed record bound to our exact reserved tag can supply a receipt.
+        entry = _record(Catalog(checkout, commit=commit).select(aid, version))
+        if entry != value or _prepared_record(entry) != prepared:
+            raise CatalogError('PUBLICATION_RECORD_CONFLICT', [rel])
+        if entry.get('withdrawal'):
+            raise CatalogError('PUBLICATION_WITHDRAWN', [rel])
+        if known['status'] == 'released' and known != entry:
+            raise CatalogError('PUBLICATION_RECORD_CONFLICT', [rel])
+        known = entry
+
+    for checkout in _linked_checkouts(root):
+        path = safe_path(checkout, rel)
+        if path.is_file():
+            consider(read_json(path), checkout)
+    # Stashes, notes and other private refs are not retained publication branches.
+    commits = gitstore.run(root, ['log','--full-history','-m','--format=%H','--branches','--remotes','HEAD','--',rel])
+    for commit in dict.fromkeys(commits.stdout.decode().splitlines()):
+        try:
+            raw = gitstore.read_blob(root, commit, rel)
+        except CatalogError as error:
+            if error.code == 'GIT_SOURCE_UNAVAILABLE':
+                continue  # Commit deleted this path; its parents are also examined.
+            raise
+        try:
+            value = parse_json(raw)
+        except ValueError:
+            raise CatalogError('PUBLICATION_RECORD_CONFLICT', [rel, commit]) from None
+        consider(value, root, commit)
+    return known
 
 
 def _prepare(root, aid, candidate, version, method, channel, decision, for_delivery):
@@ -203,9 +273,7 @@ def _receipt(record, assets, release_id, url, delivered_at=None):
             'release_id':release_id,'url':url,'tag_commit':record['source']['commit'],'assets':assets}
     if delivered_at is not None:
         frozen = _time(record['source']['fixed_at'])
-        if record['publication']['method'] == 'github-release':
-            frozen = frozen.replace(microsecond=0)  # GitHub returns seconds.
-        if delivered_at > instant or delivered_at < frozen:
+        if not calendar_versions.delivery_times_in_order(frozen, delivered_at, instant, record['publication']['method']):
             raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [record['version']])
         receipt['delivered_at'] = delivered_at.isoformat(timespec='microseconds')
     return receipt
@@ -256,7 +324,24 @@ def _local_calendar_delivery(root, record, files):
     version = record['version']
     pub = record['publication']
     target = Path(pub['channel'])
-    witness = safe_path(root, '.yunxia-delivery-' + pub['manifest_sha256'] + '.json')
+    filename = '.yunxia-delivery-' + pub['manifest_sha256'] + '.json'
+    witness = safe_path(_common_dir(root), filename)
+    # 0.7.0 kept interrupted transactions inside the initiating checkout. Read
+    # peer witnesses without cleaning up another checkout's private evidence.
+    for checkout in (root, *_linked_checkouts(root)):
+        previous = safe_path(checkout, filename)
+        if not previous.exists():
+            continue
+        if not previous.is_file():
+            raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(previous)])
+        contents = previous.read_bytes()
+        if witness.exists():
+            if not witness.is_file() or contents != witness.read_bytes():
+                raise CatalogError('PUBLICATION_TIME_UNCERTAIN', [str(previous), str(witness)])
+        else:
+            atomic_create(witness, contents)
+        if checkout == root:
+            previous.unlink()
     binding = {'channel': pub['channel'], 'manifest_sha256': pub['manifest_sha256']}
     evidence = None
     if witness.exists():
@@ -315,30 +400,42 @@ def _local_calendar_delivery(root, record, files):
 
 
 def publish_local(root, aid, candidate, version, destination, decision):
+    with _delivery_guard(root, aid):
+        return _publish_local(root, aid, candidate, version, destination, decision)
+
+
+def _publish_local(root, aid, candidate, version, destination, decision):
     from . import lifecycle as life
     record,files=prepare(root,aid,candidate,version,'verified-local-directory',str(destination),decision,for_delivery=True)
+    known = _known_completion(root, record)
     target=Path(record['publication']['channel'])
     delivered_at, witness = None, None
     if 'fixed_at' in record['source']:
         try:
-            delivered_at, witness = _local_calendar_delivery(root, record, files)
+            delivered_at, witness = _local_calendar_delivery(root, known, files)
         except (OSError, KeyboardInterrupt):
             raise CatalogError('PUBLICATION_RECOVERY_REQUIRED', [str(target), record['version']]) from None
     else:
         if target.exists() and not life.tree_matches(target,files):raise CatalogError('FIXED_VERSION_EXISTS',[str(target)])
         if not target.exists():life.put_new_tree(target,files)
         if not life.tree_matches(target,files):raise CatalogError('PUBLICATION_DELIVERY_CHANGED',[str(target)])
-    receipt = record['publication'].get('receipt') or _receipt(
+    receipt = known['publication'].get('receipt') or _receipt(
         record, record['publication']['assets'], None, str(target), delivered_at)
     _complete(root, record, receipt)
-    if witness is not None:
-        witness.unlink(missing_ok=True)
     result = {
         'released': reference(record), 'delivery_verified': True, 'channel': str(target)
     }
     if delivered_at is not None:
         result['delivered_at'] = receipt['delivered_at']
-    return sync_after_decision(root, aid, result)
+    result = sync_after_decision(root, aid, result)
+    if witness is not None:
+        try:
+            witness.unlink(missing_ok=True)
+        except (OSError, KeyboardInterrupt):
+            result.setdefault('error', 'PUBLICATION_RECOVERY_REQUIRED')
+            result['pending_delivery_witness'] = str(witness)
+            result.setdefault('retry', {'action':'publish', 'agreement_id':aid, 'version':record['version']})
+    return result
 
 
 def _remote_assets(backend, release, expected, allow_missing=False, *, public=False):
@@ -443,9 +540,15 @@ def _committed_registry(root, record, backend):
 
 
 def publish_github(root, aid, candidate, version, repository, decision, backend=None):
+    with _delivery_guard(root, aid):
+        return _publish_github(root, aid, candidate, version, repository, decision, backend)
+
+
+def _publish_github(root, aid, candidate, version, repository, decision, backend):
     from .github import GitHub, validate_release
     backend=backend or GitHub(repository)
     record,files=prepare(root,aid,candidate,version,'github-release',repository,decision,for_delivery=True)
+    known = _known_completion(root, record)
     _committed_registry(root,record,backend)
     backend.require_public_repository()
     tag,commit=record['source']['tag'],record['source']['commit']
@@ -454,21 +557,24 @@ def publish_github(root, aid, candidate, version, repository, decision, backend=
     release=backend.release(tag)
     if release is not None:
         validate_release(release)
-    if release is None and record['status']=='released':
+    if release is None and known['status']=='released':
         raise CatalogError('PUBLICATION_NOT_PUBLIC')
     if calendar and (release is None or release.get('draft') is True):
         _check_delivery_day(version, calendar_versions.now())
+    create_tag = known['status'] != 'released' and (release is None or release.get('draft') is True)
     if calendar:
-        backend.ensure_annotated_tag(root, tag, commit, create=record['status'] != 'released')
-    else:
+        backend.ensure_annotated_tag(root, tag, commit, create=create_tag)
+    elif create_tag:
         backend.ensure_tag(tag,commit)
+    elif backend.tag_commit(tag) != commit:
+        raise CatalogError('PUBLICATION_TAG_CONFLICT', [tag])
     if release is None:
         release=backend.create_draft(tag,commit,f'{record["display_name"]} {version}',record.get('notes',''))
     validate_release(release)
     if release.get('tag_name')!=tag:raise CatalogError('PUBLICATION_RELEASE_CONFLICT')
     # If a published release disappears, a retry must not create a new publication silently.
-    if record['status']=='released':
-        expected_id=record['publication']['receipt']['release_id']
+    if known['status']=='released':
+        expected_id=known['publication']['receipt']['release_id']
         if release.get('id')!=expected_id or release.get('draft') is not False:
             raise CatalogError('PUBLICATION_RELEASE_CONFLICT')
     expected=record['publication']['assets']
@@ -493,12 +599,12 @@ def publish_github(root, aid, candidate, version, repository, decision, backend=
     public_assets = _remote_assets(backend,release,expected,public=True)
     delivered_at = None
     if calendar:
-        if record['status'] == 'released':
-            delivered_at = _time(record['publication']['receipt']['delivered_at'])
+        if known['status'] == 'released':
+            delivered_at = _time(known['publication']['receipt']['delivered_at'])
         else:
             delivered_at = _github_delivery_time(release, public_assets)
             _check_delivery_day(version, delivered_at)
-    receipt=record['publication'].get('receipt') or _receipt(record,expected,release['id'],release.get('html_url',''),delivered_at)
+    receipt=known['publication'].get('receipt') or _receipt(record,expected,release['id'],release.get('html_url',''),delivered_at)
     _complete(root,record,receipt)
     result = {
         'released': reference(record), 'delivery_verified': True, 'channel': repository,

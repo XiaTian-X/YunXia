@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from yunxia import calendar_policy, calendar_versions as versions, gitstore, lifecycle as life
 from yunxia.catalog import Catalog
 from yunxia.common import CatalogError, json_bytes
-from support import write_repository
+from support import approve, copy_catalog, git_commit, write_repository
 
 
 class CalendarSnapshots(unittest.TestCase):
@@ -147,6 +147,46 @@ class CalendarSnapshots(unittest.TestCase):
         self.error('GIT_SOURCE_HASH_MISMATCH', life.fix_draft, self.root, 'fixture')
         self.assertFalse(list(self.root.glob('.yunxia-snapshot-*.json')))
         self.assertEqual(gitstore.run(self.root, ['tag', '--list']).stdout, b'')
+
+    def test_reserved_ordinary_draft_recovers_original_metadata_after_review(self):
+        original_commit = gitstore.head(self.root)
+        with patch.object(life, 'atomic_create', side_effect=OSError('interrupted before registry')):
+            with self.assertRaises(OSError):
+                life.fix_draft(self.root, 'fixture')
+        self.approve()
+        self.clock.return_value = self.tomorrow
+        fixed = life.fix_draft(self.root, 'fixture')
+        self.assertEqual(fixed['source_commit'], original_commit)
+        self.assertEqual(fixed['frozen']['version'], '2026.11.22-draft.1')
+        self.assertNotIn('review', Catalog(self.root).resolve(fixed['frozen']))
+        self.assertTrue(life.inspect(self.root, 'fixture')['review_current_and_approved'])
+
+    def test_legacy_version_named_auto_can_be_a_revision_base(self):
+        legacy = copy_catalog(self.root/'legacy')
+        aid = 'legacy-fixture'
+        life.create(legacy, aid, 'Fixture', 'Fixture only', b'Terms\n', '1')
+        approve(legacy, aid)
+        base = life.freeze(legacy, aid, 'auto', 'Legacy notes')['frozen']
+        git_commit(legacy)
+        self.error('TARGET_VERSION_EXISTS', life.revise, legacy, aid, 'auto', 'auto')
+        calendar_policy.enable(legacy, 'fixture-repository')
+        git_commit(legacy)
+        result = life.revise(legacy, aid, 'auto', None)
+        self.assertEqual((result['base'], result['target_version']), (base, 'auto'))
+        self.assertEqual(Catalog(legacy).resolve(base)['version'], 'auto')
+
+    def test_planned_target_already_reserved_by_a_shared_tag(self):
+        fixed = life.fix_draft(self.root, 'fixture')['frozen']['version']
+        planned = '2026.11.24'
+        metadata = self.root/'agreements/fixture/agreement.json'
+        before = metadata.read_bytes()
+        for aid in ('fixture', 'another'):
+            gitstore.ensure_tag(self.root, f'{aid}/v{planned}', gitstore.head(self.root))
+        self.error('TARGET_VERSION_EXISTS', life.revise, self.root, 'fixture', fixed, planned)
+        self.assertEqual(metadata.read_bytes(), before)
+        self.error('TARGET_VERSION_EXISTS', life.create, self.root, 'another', 'Another',
+                   'Fixture only', b'Terms\n', planned)
+        self.assertFalse((self.root/'agreements/another').exists())
 
     def test_planned_candidate_must_still_have_an_available_release_day(self):
         agreement = self.root/'agreements/fixture/agreement.json'

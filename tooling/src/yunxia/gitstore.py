@@ -132,6 +132,20 @@ def tagged_intent(root, tag):
     return _intent_tags(root, 'refs/tags/'+tag).get(tag)
 
 
+def _tagger_config(root):
+    """Resolve Git's committer identity without importing user config into tag writes."""
+    identity_env = {'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_NOSYSTEM',
+                    'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL'}
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_') or k in identity_env}
+    result = subprocess.run(['git', '-C', str(root), 'var', 'GIT_COMMITTER_IDENT'],
+                            env=env, capture_output=True)
+    ident = re.fullmatch(rb'([^\r\n<>]+) <([^\r\n<>]+)> -?[0-9]+ [+-][0-9]{4}\n?', result.stdout)
+    if result.returncode or ident is None:
+        raise CatalogError('GIT_TAGGER_IDENTITY_REQUIRED')
+    return ['-c', 'committer.name=' + os.fsdecode(ident[1]),
+            '-c', 'committer.email=' + os.fsdecode(ident[2])]
+
+
 def create_intent_tag(root, tag, commit, message):
     """Atomically reserve a tag in the shared Git repository; return its owner."""
     validate_tag(tag)
@@ -139,7 +153,10 @@ def create_intent_tag(root, tag, commit, message):
         raise CatalogError('GIT_COMMIT_INVALID')
     if not isinstance(message, str) or not message or any(c in message for c in '\n\r\0'):
         raise CatalogError('GIT_TAG_INVALID')
-    result = run(root, ['-c', 'tag.gpgSign=false', 'tag', '-a', '--cleanup=verbatim',
+    existing = tagged_intent(root, tag)
+    if existing is not None:
+        return existing
+    result = run(root, [*_tagger_config(root), '-c', 'tag.gpgSign=false', 'tag', '-a', '--cleanup=verbatim',
                         tag, commit, '-m', message], check=False)
     owner = tagged_intent(root, tag)
     if owner is None:
@@ -154,6 +171,6 @@ def ensure_tag(root, tag, commit):
     if not isinstance(commit,str) or not OID.fullmatch(commit): raise CatalogError('GIT_COMMIT_INVALID')
     exists=tag_commit(root,tag) is not None
     if not exists:
-        run(root,['-c','tag.gpgSign=false','tag','-a',tag,commit,'-m','Fixed protocol version '+tag])
+        run(root,[*_tagger_config(root),'-c','tag.gpgSign=false','tag','-a',tag,commit,'-m','Fixed protocol version '+tag])
     verify_tag(root,tag,commit)
     return {'tag':tag,'commit':commit,'created':not exists}

@@ -289,18 +289,31 @@
     {
       "if": { "properties": { "status": { "const": "fixed-draft" } } },
       "then": {
-        "not": { "required": ["review"] },
+        "not": { "anyOf": [{ "required": ["review"] }, { "required": ["withdrawal"] }] },
         "properties": {
           "version": { "pattern": "^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}-draft\\.[1-9][0-9]*$" },
+          "files": {
+            "required": ["adoption.md"],
+            "propertyNames": { "enum": ["text.txt", "adoption.md", "notes.md"] }
+          },
           "source": { "required": ["fixed_at", "snapshot", "source_sha256", "metadata_sha256", "target_version"] }
-        }
+        },
+        "if": { "required": ["notes"] },
+        "then": { "properties": { "files": { "required": ["notes.md"] } } },
+        "else": { "properties": { "files": { "not": { "required": ["notes.md"] } } } }
       }
     },
     {
       "if": { "properties": { "source": { "required": ["fixed_at"] } } },
       "then": {
         "properties": {
-          "status": { "enum": ["fixed-draft", "candidate", "prepared", "released"] }
+          "status": { "enum": ["fixed-draft", "candidate", "prepared", "released"] },
+          "source": {
+            "properties": {
+              "tag": { "type": "string", "minLength": 1 },
+              "files": { "required": ["adoption.md"], "maxProperties": 2 }
+            }
+          }
         },
         "allOf": [
           {

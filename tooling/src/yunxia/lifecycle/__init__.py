@@ -51,12 +51,20 @@ def valid_id(value):
     return value
 
 
-def _target_version(root, target):
-    if calendar_policy.enabled(root):
+def _target_version(target, calendar):
+    if calendar:
         if target is None or target == 'auto':
             return 'auto'
         calendar_versions.parse(target, 'release')
     return valid_id(target)
+
+
+def _require_available_target(root, aid, target, calendar):
+    if calendar and target == 'auto':
+        return
+    if (record_path(root, aid, target).exists()
+            or (calendar and gitstore.tag_commit(root, f'{aid}/v{target}') is not None)):
+        raise CatalogError('TARGET_VERSION_EXISTS', [target])
 
 
 def folder(root, aid):
@@ -138,12 +146,16 @@ def source_snapshot(root, aid):
 
 
 def create(root, aid, name, purpose, body, target, kind='license'):
-    valid_id(aid); target = _target_version(root, target)
+    valid_id(aid)
+    calendar = calendar_policy.enabled(root)
+    target = _target_version(target, calendar)
     if not all(isinstance(x, str) and x.strip() for x in (name, purpose, kind)) or not body.strip():
         raise CatalogError('AGREEMENT_INPUT_REQUIRED')
     body.decode('utf-8')
     p = folder(root, aid)
     if p.exists(): raise CatalogError('AGREEMENT_EXISTS')
+    if calendar:
+        _require_available_target(root, aid, target, calendar)
     p.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.new-agreement-', dir=p.parent) as temp:
         stage = Path(temp)/aid; stage.mkdir()
@@ -234,7 +246,7 @@ def record_path(root, aid, version):
     return safe_path(root, f'registry/{valid_id(aid)}/{valid_id(version)}.json')
 
 
-def _snapshot_inputs(root, aid, commit, info, status, notes):
+def _snapshot_inputs(root, aid, commit, info, status, notes, *, recovering=False):
     """Reproduce the complete working snapshot from its retained Git source."""
     m = info['agreement']
     metadata_bytes = gitstore.read_blob(root, commit, f'agreements/{aid}/agreement.json')
@@ -242,9 +254,11 @@ def _snapshot_inputs(root, aid, commit, info, status, notes):
         committed = parse_json(metadata_bytes)
     except (ValueError, UnicodeError):
         raise CatalogError('REVIEW_NOT_COMMITTED') from None
-    if not isinstance(committed, dict) or committed.get('review') != m['review']:
+    if not isinstance(committed, dict) or (status == 'candidate' and committed.get('review') != m['review']):
         raise CatalogError('REVIEW_NOT_COMMITTED')
-    if status == 'fixed-draft' and committed != m:
+    # A reserved ordinary draft binds the original metadata blob, but its
+    # material identity does not include a subsequent review or recommendation.
+    if status == 'fixed-draft' and not recovering and committed != m:
         raise CatalogError('DRAFT_NOT_COMMITTED')
     snapshot = info['source_snapshot']
     agreement = {k: committed.get(k) for k in ('agreement_id','name','kind','purpose','target_version')}
@@ -394,7 +408,7 @@ def _calendar_snapshot(root, aid, version, notes, stage):
             raise CatalogError('CALENDAR_POLICY_NOT_COMMITTED')
         planned = info['agreement']['target_version']
         calendar_policy.validate_target(root, aid, planned, commit)
-        record = _snapshot_inputs(root, aid, commit, info, status, notes)
+        record = _snapshot_inputs(root, aid, commit, info, status, notes, recovering=reserved is not None)
         if not reserved:
             reservation = _reserve_snapshot(root, aid, stage, version, entries, planned, commit, request)
             if reservation is None:
@@ -493,10 +507,11 @@ def withdraw(root, aid, version, decision):
 
 
 def revise(root, aid, base, target):
-    target = _target_version(root, target)
+    calendar = calendar_policy.enabled(root)
+    target = _target_version(target, calendar)
     m = metadata(root,aid); entry = Catalog(root).select(aid,base)
     if m['maintenance']!='active':raise CatalogError('MAINTENANCE_INACTIVE')
-    if record_path(root,aid,target).exists():raise CatalogError('TARGET_VERSION_EXISTS')
+    _require_available_target(root, aid, target, calendar)
     body = safe_path(folder(root,aid),'text.txt').read_bytes()
     if body != entry['_text']: raise CatalogError('WORKING_TEXT_DIFFERS_FROM_BASE')
     m.update(target_version=target,stage='draft',review=None,base=reference(entry))

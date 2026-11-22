@@ -63,6 +63,8 @@ class GitHub:
         gitstore.verify_tag(root, tag, commit)
         ref = 'refs/tags/' + tag
         expected = gitstore.run(root, ['rev-parse', '--verify', ref+'^{tag}']).stdout.decode().strip()
+        if gitstore.run(root, ['rev-parse', '--verify', expected+'^{commit}']).stdout.decode().strip() != commit:
+            raise CatalogError('PUBLICATION_TAG_CONFLICT', [tag])
         endpoint = self.base + '/git/ref/tags/' + quote(tag, safe='/')
         remote = self.api(endpoint, missing=True)
         if remote is None and create:
@@ -77,7 +79,7 @@ class GitHub:
             gitstore.run(root, ['-c','remote.origin.mirror=false',
                                 '-c','credential.https://github.com.helper=!gh auth git-credential',
                                 'push','--no-verify','--no-follow-tags','--recurse-submodules=no',
-                                'origin',ref+':'+ref], check=False)
+                                'origin',expected+':'+ref], check=False)
             # A request may have taken effect despite a transport error.
             remote = self.api(endpoint, missing=True)
         if remote is None:

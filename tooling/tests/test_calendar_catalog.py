@@ -36,6 +36,66 @@ class CalendarCatalog(unittest.TestCase):
             file.write_bytes(content)
         return bundle
 
+    def test_calendar_activation_validates_the_proposed_policy_before_writing_it(self):
+        root = copy_catalog(self.sandbox / 'legacy')
+        marker = root / 'repository.json'
+        original = marker.read_bytes()
+        metadata = root / 'agreements/yunxia-license/agreement.json'
+        saved = metadata.read_bytes()
+        metadata.write_bytes(json_bytes(dict(json.loads(saved), target_version='uncommitted-target')))
+        with self.assertRaisesRegex(CatalogError, 'INVALID_CALENDAR_VERSION'):
+            calendar_policy.enable(root, 'fixture-repository')
+        self.assertEqual(marker.read_bytes(), original)
+        metadata.write_bytes(saved)
+        approve(root, 'yunxia-license')
+        frozen = lifecycle.freeze(root, 'yunxia-license', '0.9.3-rc.1', 'Fixture candidate')
+        with self.assertRaisesRegex(CatalogError, 'CALENDAR_VERSION_REQUIRED'):
+            calendar_policy.enable(root, 'fixture-repository')
+        self.assertEqual(marker.read_bytes(), original)
+        self.assertEqual(Catalog(root).resolve(frozen['frozen'])['status'], 'candidate')
+        git_commit(root, 'Keep the legacy candidate before activation')
+        self.assertTrue(calendar_policy.enable(root, 'fixture-repository')['changed'])
+        self.assertEqual(Catalog(root).resolve(frozen['frozen'])['status'], 'candidate')
+
+    def test_only_the_continuously_inherited_legacy_target_survives_activation(self):
+        path = self.root / 'agreements/yunxia-license/agreement.json'
+        baseline = json.loads(path.read_bytes())
+        # 0.9.3 existed before adoption, but a different target was current then.
+        path.write_bytes(json_bytes(dict(baseline, target_version='0.9.3')))
+        with self.assertRaisesRegex(CatalogError, 'INVALID_CALENDAR_VERSION'):
+            Catalog(self.root)
+        path.write_bytes(json_bytes(dict(baseline, target_version='auto')))
+        git_commit(self.root, 'Start a new revision under calendar policy')
+        path.write_bytes(json_bytes(baseline))
+        with self.assertRaisesRegex(CatalogError, 'INVALID_CALENDAR_VERSION'):
+            Catalog(self.root)
+        revision = git_commit(self.root, 'Try restoring the old target after the revision')
+        with self.assertRaisesRegex(CatalogError, 'INVALID_CALENDAR_VERSION'):
+            Catalog(self.root, commit=revision)
+
+    def test_fixed_draft_schema_matches_tag_and_payload_contract(self):
+        from jsonschema import Draft202012Validator
+        schema = Path(__file__).resolve().parents[1] / 'schemas/registry-entry.schema.json'
+        validator = Draft202012Validator(json.loads(schema.read_bytes()))
+        plain = lifecycle.fix_draft(self.root, 'yunxia-license')
+        with_notes = lifecycle.fix_draft(self.root, 'yunxia-license', notes='Fixture notes')
+        draft = json.loads(Path(plain['registry']).read_bytes())
+        notes = json.loads(Path(with_notes['registry']).read_bytes())
+        validator.validate(draft)
+        validator.validate(notes)
+        missing_source_guide = dict(draft['source'], files={'text.txt': draft['source']['files']['text.txt']})
+        invalid = [
+            dict(draft, source=dict(draft['source'], tag=None)),
+            dict(draft, source=missing_source_guide),
+            dict(draft, files={'text.txt': draft['sha256']}),
+            dict(draft, files={**draft['files'], 'review.json': '0' * 64}),
+            dict(draft, notes='Unlisted notes'),
+            {k: v for k, v in notes.items() if k != 'notes'},
+        ]
+        for row in invalid:
+            with self.subTest(fields=row['files'], source=row['source']['files']):
+                self.assertFalse(validator.is_valid(row))
+
     def test_legacy_records_need_pre_policy_registration(self):
         family = self.root / 'registry/yunxia-license'
         old = json.loads((family / '0.9.3-draft.2.json').read_bytes())

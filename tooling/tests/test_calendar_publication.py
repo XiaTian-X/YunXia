@@ -146,6 +146,118 @@ class CalendarPublications(unittest.TestCase):
         self.assertFalse(list(self.root.glob('.yunxia-delivery-*.json')))
         self.assertFalse((self.root/'registry/fixture/2026.11.23.json').exists())
 
+    def test_linked_worktree_recovers_observed_local_delivery_and_keeps_one_receipt(self):
+        self.prepare()
+        git_commit(self.root, 'Store prepared local intent')
+        other = self.root.parent/'linked'
+        gitstore.run(self.root, ['worktree','add','--detach',str(other),'HEAD'])
+        with patch.object(publication, '_complete', side_effect=CatalogError('PUBLICATION_RECOVERY_REQUIRED')):
+            with self.assertRaisesRegex(CatalogError, 'PUBLICATION_RECOVERY_REQUIRED'):
+                self.publish()
+        self.clock = datetime.fromisoformat('2026-11-23T01:00:00+00:00')
+        result = life.publish(other, 'fixture', self.candidate, None, self.target, self.decision)
+        self.assertEqual(result['released']['version'], '2026.11.22')
+        rel = 'registry/fixture/2026.11.22.json'
+        complete = (other/rel).read_bytes()
+        self.clock = datetime.fromisoformat('2026-11-24T01:00:00+00:00')
+        self.publish()
+        self.assertEqual((self.root/rel).read_bytes(), complete)
+
+    def test_cleanup_failure_preserves_release_and_syncs_latest_before_reporting_retry(self):
+        unlink = Path.unlink
+        def fail_witness_cleanup(path, *args, **kwargs):
+            if path.name.startswith('.yunxia-delivery-') and path.suffix == '.json':
+                raise PermissionError('Fixture witness cleanup failure')
+            return unlink(path, *args, **kwargs)
+        with patch.object(Path, 'unlink', fail_witness_cleanup):
+            result = self.publish()
+        self.assertEqual(result['error'], 'PUBLICATION_RECOVERY_REQUIRED')
+        self.assertTrue(result['delivery_verified'])
+        self.assertEqual(result['latest'], result['released'])
+        witness = Path(result['pending_delivery_witness'])
+        self.assertTrue(witness.is_file())
+        original = self.record('2026.11.22')
+        self.assertNotIn('error', self.publish())
+        self.assertEqual(self.record('2026.11.22'), original)
+        self.assertFalse(witness.exists())
+
+    def test_linked_checkout_can_resume_a_070_worktree_local_witness(self):
+        self.prepare()
+        git_commit(self.root, 'Prepared for the witness migration fixture')
+        other = self.root.parent/'older-witness-fixture'
+        gitstore.run(self.root, ['worktree','add','--detach',str(other),'HEAD'])
+        with patch.object(publication, '_complete', side_effect=CatalogError('PUBLICATION_RECOVERY_REQUIRED')):
+            with self.assertRaisesRegex(CatalogError, 'PUBLICATION_RECOVERY_REQUIRED'):
+                self.publish()
+        witness, = (self.root/'.git').glob('.yunxia-delivery-*.json')
+        prior = self.root/witness.name
+        witness.rename(prior)
+        self.clock = datetime.fromisoformat('2026-11-23T05:00:00+00:00')
+        life.publish(other, 'fixture', self.candidate, None, self.target, self.decision)
+        self.assertTrue(prior.is_file())
+        self.publish()
+        self.assertFalse(prior.exists())
+        self.assertFalse(witness.exists())
+
+    def test_concurrent_publication_keeps_one_github_receipt_after_worktree_removed(self):
+        self.prepare(github=True)
+        self.push()
+        other = self.root.parent/'linked'
+        gitstore.run(self.root, ['worktree','add','-b','retained-receipt',str(other),'HEAD'])
+        rel = 'registry/fixture/2026.11.22.json'
+        (self.root/rel).write_text('{')
+        gitstore.run(self.root, ['stash','push','-qm','Unfinished fixture edit'])
+        started, finish = Event(), Event()
+        open_release = self.backend.publish
+        def hold(release):
+            started.set()
+            if not finish.wait(15):
+                raise AssertionError('Fixture did not reach the second publisher')
+            return open_release(release)
+        with patch.object(self.backend, 'publish', side_effect=hold):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                task = pool.submit(life.publish_github, other, 'fixture', self.candidate, None,
+                                   'fixture/repository', self.decision, self.backend)
+                try:
+                    self.assertTrue(started.wait(15))
+                    with self.assertRaisesRegex(CatalogError, 'MAINTENANCE_LOCKED'):
+                        self.github()
+                finally:
+                    finish.set()
+                task.result()
+        complete = (other/rel).read_bytes()
+        git_commit(other, 'Retain first GitHub completion')
+        gitstore.run(self.root, ['worktree','remove',str(other)])
+        self.clock = datetime.fromisoformat('2026-11-23T05:00:00+00:00')
+        self.github()
+        self.assertEqual((self.root/rel).read_bytes(), complete)
+        self.assertEqual(self.backend.published, 1)
+
+    def test_public_release_missing_its_tag_cannot_be_repaired_by_retry(self):
+        self.prepare(github=True)
+        self.push()
+        with patch.object(self.backend, 'download_public', side_effect=CatalogError('OFFLINE')):
+            with self.assertRaisesRegex(CatalogError, 'OFFLINE'):
+                self.github()
+        tag = 'fixture/v2026.11.22'
+        del self.backend.tags[tag]
+        with self.assertRaisesRegex(CatalogError, 'PUBLICATION_TAG_CONFLICT'):
+            self.github()
+        self.assertNotIn(tag, self.backend.tags)
+        self.assertEqual(self.backend.published, 1)
+        self.assertEqual(self.record('2026.11.22')['status'], 'prepared')
+
+    def test_precise_channel_time_before_candidate_does_not_complete_registry(self):
+        self.clock = datetime.fromisoformat('2026-11-22T15:58:00.900000+00:00')
+        self.candidate = self.freeze('Distinct fractional-time fixture')
+        self.prepare(github=True)
+        self.push()
+        self.clock = datetime.fromisoformat('2026-11-22T15:58:00.100000+00:00')
+        with self.assertRaisesRegex(CatalogError, 'PUBLICATION_TIME_UNCERTAIN'):
+            self.github()
+        self.assertEqual(self.record('2026.11.22')['status'], 'prepared')
+        self.assertFalse((self.root/'agreements/fixture/latest').exists())
+
     def test_preexisting_matching_directory_is_not_delivery_date_evidence(self):
         _, files = publication.prepare(self.root, 'fixture', self.candidate, None,
                                        'verified-local-directory', str(self.target), self.decision)
@@ -179,6 +291,27 @@ class CalendarPublications(unittest.TestCase):
         receipt = self.record('2026.11.22')['publication']['receipt']
         self.assertEqual(calendar_versions.day(datetime.fromisoformat(receipt['delivered_at'])), '2026.11.22')
         self.assertEqual(calendar_versions.day(datetime.fromisoformat(receipt['verified_at'])), '2026.11.23')
+
+    def test_second_precision_channel_cannot_backdate_the_local_verification(self):
+        self.clock = self.clock.replace(microsecond=800000)
+        self.candidate = self.freeze('Subsecond candidate')
+        self.prepare(github=True)
+        self.push()
+        second = self.clock.replace(microsecond=0)
+        self.clock = second
+        with self.assertRaisesRegex(CatalogError, 'PUBLICATION_TIME_UNCERTAIN'):
+            self.github()
+        version = calendar_versions.day(second)
+        self.assertEqual(self.record(version)['status'], 'prepared')
+
+        self.clock = second.replace(microsecond=900000)
+        self.assertEqual(self.github()['released']['version'], version)
+        saved = self.record(version)
+        saved['publication']['receipt']['verified_at'] = second.isoformat()
+        path = self.root / 'registry' / 'fixture' / (version + '.json')
+        path.write_bytes(json_bytes(saved))
+        with self.assertRaisesRegex(CatalogError, 'PUBLICATION_DELIVERY_DATE_INVALID'):
+            Catalog(self.root)
 
     def test_github_rechecks_day_after_upload_before_opening_release(self):
         self.prepare(github=True)
@@ -305,7 +438,38 @@ class CalendarPublications(unittest.TestCase):
         with patch.object(api, 'verify_source'), patch.object(api, 'api', side_effect=[None, remote]), patch.object(gitstore, 'run', side_effect=mock_git):
             api.ensure_annotated_tag(self.root, tag, commit, create=True)
         self.assertEqual(len(pushes), 1)
-        self.assertEqual(pushes[0][-2:], ['origin',ref+':'+ref])
+        self.assertEqual(pushes[0][-2:], ['origin',oid+':'+ref])
         with patch.object(api, 'api', return_value={'ref':ref,'object':{'type':'commit','sha':commit}}):
             with self.assertRaisesRegex(CatalogError, 'PUBLICATION_TAG_CONFLICT'):
                 api.ensure_annotated_tag(self.root, tag, commit, create=False)
+
+    def test_transport_pushes_the_object_verified_before_a_local_tag_change(self):
+        self.prepare()
+        tag = 'fixture/v2026.11.22'
+        ref = 'refs/tags/' + tag
+        commit = gitstore.tag_commit(self.root, tag)
+        git = gitstore.run
+        expected = git(self.root, ['rev-parse', ref]).stdout.strip().decode()
+        gitstore.ensure_tag(self.root, 'fixture/vother', commit)
+        replacement = git(self.root, ['rev-parse', 'refs/tags/fixture/vother']).stdout.strip().decode()
+        receiver = self.root.parent / 'tag-receiver.git'
+        subprocess.run(['git', 'init', '-q', '--bare', str(receiver)], check=True)
+
+        def read_remote(*args, **kwargs):
+            result = git(receiver, ['rev-parse', '--verify', ref], False)
+            if result.returncode == 0:
+                return {'ref': ref, 'object': {'type': 'tag', 'sha': result.stdout.strip().decode()}}
+
+        def local_transport(root, args, check=True):
+            if 'push' not in args:
+                return git(root, args, check)
+            # Another process updates the tag after preflight. Send the real
+            # refspec to a local bare repository without contacting GitHub.
+            git(root, ['update-ref', ref, replacement, expected])
+            return git(root, [*args[:-2], str(receiver), args[-1]], check)
+
+        api = GitHub('fixture/repository')
+        with patch.object(api, 'verify_source'), patch.object(api, 'api', side_effect=read_remote), \
+                patch.object(gitstore, 'run', side_effect=local_transport):
+            api.ensure_annotated_tag(self.root, tag, commit, create=True)
+        self.assertEqual(read_remote()['object']['sha'], expected)
