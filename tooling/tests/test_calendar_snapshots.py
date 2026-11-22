@@ -63,7 +63,7 @@ class CalendarSnapshots(unittest.TestCase):
         first = life.fix_draft(self.root, 'fixture')
         self.assertEqual((first['status'], first['frozen']['version']), ('fixed-draft', '2026.11.22-draft.1'))
         entry = Catalog(self.root).resolve(first['frozen'])
-        self.assertEqual(set(entry['files']), {'text.txt','adoption.md'})
+        self.assertEqual(set(entry['files']), {'LICENSE.txt','adoption.md'})
         self.assertNotIn('review', entry)
         self.assertIsNone(entry['publication'])
         self.assertEqual(life.metadata(self.root, 'fixture')['stage'], 'draft')
@@ -119,6 +119,9 @@ class CalendarSnapshots(unittest.TestCase):
             self.assertEqual(Catalog(self.root).resolve(second)['notes'], 'Linked notes')
 
     def test_interrupted_allocation_recovers_its_day_source_and_notes(self):
+        work = self.root / 'agreements/fixture'
+        (work / 'LICENSE.txt').rename(work / 'text.txt')
+        self.commit()
         source = gitstore.head(self.root)
         create = life.atomic_create
         def interrupted(path, content):
@@ -138,18 +141,32 @@ class CalendarSnapshots(unittest.TestCase):
                    '2026.11.22-draft.1', 'Changed notes')
         fixed = life.fix_draft(self.root, 'fixture', notes='Snapshot')
         self.assertEqual((fixed['source_commit'], fixed['frozen']['version']), (source, '2026.11.22-draft.1'))
-        self.assertEqual(Catalog(self.root).resolve(fixed['frozen'])['notes'], 'Snapshot')
+        record = Catalog(self.root).resolve(fixed['frozen'])
+        self.assertEqual(record['notes'], 'Snapshot')
+        self.assertIn('text.txt', record['_payload'])
+        self.assertNotIn('LICENSE.txt', record['_payload'])
         self.assertEqual(life.fix_draft(self.root, 'fixture', notes='Snapshot'), fixed)
         self.assertFalse(list(self.root.glob('.yunxia-snapshot-*.json')))
 
     def test_snapshot_never_silently_uses_uncommitted_changes(self):
-        (self.root/'agreements/fixture/text.txt').write_text('Uncommitted changes')
+        (self.root/'agreements/fixture/LICENSE.txt').write_text('Uncommitted changes')
         self.error('GIT_SOURCE_HASH_MISMATCH', life.fix_draft, self.root, 'fixture')
         self.assertFalse(list(self.root.glob('.yunxia-snapshot-*.json')))
         self.assertEqual(gitstore.run(self.root, ['tag', '--list']).stdout, b'')
 
+    def test_two_working_bodies_do_not_reserve_a_version(self):
+        work = self.root / 'agreements/fixture'
+        (work / 'text.txt').write_bytes((work / 'LICENSE.txt').read_bytes())
+        self.commit()
+        self.error('WORKING_BODY_AMBIGUOUS', life.fix_draft, self.root, 'fixture')
+        self.assertEqual(gitstore.run(self.root, ['tag', '--list']).stdout, b'')
+        # A local deletion must not hide the duplicate present in the Git source.
+        (work / 'text.txt').unlink()
+        self.error('REVIEW_SOURCE_CHANGED', life.fix_draft, self.root, 'fixture')
+        self.assertEqual(gitstore.run(self.root, ['tag', '--list']).stdout, b'')
+
     def test_edited_non_utf8_terms_do_not_consume_a_draft_or_candidate_number(self):
-        terms = self.root / 'agreements/fixture/text.txt'
+        terms = self.root / 'agreements/fixture/LICENSE.txt'
         terms.write_bytes('示例正文'.encode('gb18030'))
         self.commit()
         self.error('CATALOG_TEXT_INVALID', life.fix_draft, self.root, 'fixture')

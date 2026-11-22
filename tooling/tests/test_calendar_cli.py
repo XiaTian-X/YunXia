@@ -91,7 +91,9 @@ class CalendarCLI(unittest.TestCase):
             result = action("publish", *args)
         self.assertEqual(result["released"]["version"], "2026.11.23")
         self.assertEqual(result["released"]["sha256"], fixed["sha256"])
-        self.assertEqual((self.root / "agreements" / aid / "latest" / "text.txt").read_bytes(), body.read_bytes())
+        for folder in (self.sandbox / "delivery", self.root / "agreements" / aid / "latest"):
+            self.assertEqual((folder / "LICENSE.txt").read_bytes(), body.read_bytes())
+            self.assertFalse((folder / "text.txt").exists())
         self.assertTrue(self.invoke("check")["valid"])
         self.assertEqual(subprocess.check_output(["git", "tag", "--list", aid + "/v*"], cwd=self.root,
                                                  text=True).splitlines(),

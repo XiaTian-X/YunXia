@@ -8,6 +8,16 @@ from .. import calendar_policy, calendar_versions, gitstore
 
 REFERENCE_KEYS = {'agreement_id', 'version', 'sha256'}
 MIGRATION_PATH = 'provenance/repository-migration.json'
+BODY_FILENAME = 'LICENSE.txt'
+LEGACY_BODY_FILENAME = 'text.txt'
+
+
+def body_filename(names, *, code='RELEASE_FORMAT', paths=None):
+    """Select the one logical body name carried by this exact set of files."""
+    matches = {BODY_FILENAME, LEGACY_BODY_FILENAME}.intersection(names)
+    if len(matches) != 1:
+        raise CatalogError(code, paths)
+    return matches.pop()
 
 
 def validate_repository(data):
@@ -125,18 +135,26 @@ def validate_source_snapshot(snapshot):
         validate_reference(agreement['base'])
         if agreement['base']['agreement_id'] != agreement['agreement_id']:
             raise CatalogError('REVIEW_FORMAT')
-    if not {'text.txt', 'README.md', 'design.md', 'review.md', 'adoption.md'} <= files.keys():
+    body_filename(files, code='REVIEW_FORMAT')
+    if not {'README.md', 'design.md', 'review.md', 'adoption.md'} <= files.keys():
         raise CatalogError('REVIEW_FORMAT')
     if any(not valid_relative_path(k) or not isinstance(v, str) or not re.fullmatch('[0-9a-f]{64}', v) for k, v in files.items()):
         raise CatalogError('REVIEW_FORMAT')
 
 
 def validate_committed_review_files(root, commit, agreement_id, files, *,
-                                    code='RELEASE_REVIEW_INVALID', paths=None):
+                                    code='RELEASE_REVIEW_INVALID', paths=None,
+                                    allow_legacy_sidecar=False):
     """Require the review to cover the complete material set in the fixed tree."""
     prefix = f'agreements/{agreement_id}/'
     tree = gitstore.list_tree(root, commit, prefix.rstrip('/'))
-    names = {'text.txt', 'README.md', 'design.md', 'review.md', 'adoption.md'}
+    top_names = {path[len(prefix):].split('/', 1)[0] for path in tree}
+    if allow_legacy_sidecar and LEGACY_BODY_FILENAME in files:
+        # Existing records identify their exact body. Older tools ignored an
+        # adjacent LICENSE.txt when reviewing text.txt; it was never a payload.
+        top_names.discard(BODY_FILENAME)
+    body_name = body_filename(top_names, code=code, paths=paths)
+    names = {body_name, 'README.md', 'design.md', 'review.md', 'adoption.md'}
     if prefix+'cases.json' in tree:
         names.add('cases.json')
     for path, (mode, kind, oid) in tree.items():
@@ -463,7 +481,10 @@ class Catalog:
             raise CatalogError('RELEASE_FORMAT',[rel])
         if not isinstance(source['commit'],str) or not gitstore.OID.fullmatch(source['commit']):raise CatalogError('GIT_COMMIT_INVALID',[rel])
         self._calendar_identity(m, rel)
-        if not isinstance(source['files'],dict) or not isinstance(files,dict) or files.get('text.txt')!=m['sha256']:
+        if not isinstance(source['files'],dict) or not isinstance(files,dict):
+            raise CatalogError('RELEASE_FORMAT',[rel])
+        body_name = body_filename(files, paths=[rel])
+        if files[body_name] != m['sha256']:
             raise CatalogError('RELEASE_FORMAT',[rel])
         if any(not valid_relative_path(k) or '/' in k or k=='release.json' or not isinstance(v,str) or not re.fullmatch('[0-9a-f]{64}',v) for k,v in files.items()):raise CatalogError('RELEASE_FORMAT',[rel])
         if source['tag'] is not None:
@@ -475,7 +496,7 @@ class Catalog:
             if name not in files:raise CatalogError('RELEASE_FILE_SET_MISMATCH',[rel])
             try:payload[name]=self._blob(source['commit'],path,files[name])
             except CatalogError as e:
-                if e.code=='GIT_SOURCE_HASH_MISMATCH':raise CatalogError('AGREEMENT_TEXT_HASH_MISMATCH' if name=='text.txt' else 'RELEASE_FILE_HASH_MISMATCH',[rel]) from None
+                if e.code=='GIT_SOURCE_HASH_MISMATCH':raise CatalogError('AGREEMENT_TEXT_HASH_MISMATCH' if name==body_name else 'RELEASE_FILE_HASH_MISMATCH',[rel]) from None
                 raise
         if 'notes' in m:
             if not isinstance(m['notes'],str) or not m['notes'].strip() or 'notes.md' in payload:raise CatalogError('RELEASE_FORMAT',[rel])
@@ -485,11 +506,14 @@ class Catalog:
             payload['review.json']=json_bytes(m['review'])
         if set(payload)!=set(files):raise CatalogError('RELEASE_FILE_SET_MISMATCH',[rel])
         for name,content in payload.items():
-            if sha256(content)!=files[name]:raise CatalogError('AGREEMENT_TEXT_HASH_MISMATCH' if name=='text.txt' else 'RELEASE_FILE_HASH_MISMATCH',[rel])
-        body=payload['text.txt']
+            if sha256(content)!=files[name]:raise CatalogError('AGREEMENT_TEXT_HASH_MISMATCH' if name==body_name else 'RELEASE_FILE_HASH_MISMATCH',[rel])
+        body=payload[body_name]
         validate_text(body)
         if m['status']=='fixed-draft':
-            if 'review' in m or set(files) != ({'text.txt', 'adoption.md', 'notes.md'} if 'notes' in m else {'text.txt','adoption.md'}):
+            expected = {body_name, 'adoption.md'}
+            if 'notes' in m:
+                expected.add('notes.md')
+            if 'review' in m or set(files) != expected:
                 raise CatalogError('DRAFT_SNAPSHOT_INVALID', [rel])
             self._check_source_snapshot(m, rel, bases)
         elif m['status']!='imported-draft':
@@ -635,9 +659,10 @@ class Catalog:
                 pass  # The reviewed working target was automatic or predates date versions.
             else:
                 raise CatalogError('RELEASE_REVIEW_INVALID', [rel])
-        if any(fs.get(k)!=m['files'][k] for k in ('text.txt','adoption.md')):raise CatalogError('RELEASE_REVIEW_INVALID',[rel])
+        required_files = (body_filename(m['files'], paths=[rel]), 'adoption.md')
+        if any(fs.get(k)!=m['files'][k] for k in required_files):raise CatalogError('RELEASE_REVIEW_INVALID',[rel])
         prefix=f"agreements/{m['agreement_id']}/"
-        if s['files']!={k:prefix+k for k in ('text.txt','adoption.md')}:raise CatalogError('RELEASE_REVIEW_INVALID',[rel])
+        if s['files']!={k:prefix+k for k in required_files}:raise CatalogError('RELEASE_REVIEW_INVALID',[rel])
         try:
             metadata=parse_json(self._blob(s['commit'],prefix+'agreement.json',s.get('metadata_sha256')).decode('utf-8'))
         except (ValueError,UnicodeError):raise CatalogError('RELEASE_REVIEW_INVALID',[rel]) from None
@@ -648,7 +673,8 @@ class Catalog:
         if set(validate_review_dependencies(metadata.get('review_dependencies',[])))!=set(dependencies):raise CatalogError('RELEASE_REVIEW_INVALID',[rel])
         for path,expected in dependencies.items():self._blob(s['commit'],path,expected)
         if not self.bundled:
-            validate_committed_review_files(self.root, s['commit'], m['agreement_id'], fs, paths=[rel])
+            validate_committed_review_files(self.root, s['commit'], m['agreement_id'], fs,
+                                            paths=[rel], allow_legacy_sidecar=True)
         for name,expected in fs.items():self._blob(s['commit'],f"agreements/{m['agreement_id']}/{name}",expected)
         if a.get('base') is not None:bases.append((a['base'],rel))
 

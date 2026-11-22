@@ -25,6 +25,7 @@ def copy_catalog(target):
     (target/'.gitignore').write_text('.yunxia-*\n')
     versions = ('0.9.2-draft.1', '0.9.3-draft.1', CURRENT_VERSION)
     payloads = {}
+    # The imported drafts retain the filenames from their original deliveries.
     for version in versions:
         folder = target/'fixture-payload'/version
         folder.mkdir(parents=True)

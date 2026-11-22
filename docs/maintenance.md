@@ -46,7 +46,9 @@ python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" create --
 
 在新建的 `agreements/<协议ID>/` 中补齐 `README.md` 的协议定位、`design.md` 的设计依据、`review.md` 的审阅问题、`adoption.md` 的人工采用路径。按实际场景添加 `cases.json` 与必要模板。模板应服务真实采用方式，不引入正文中没有的许可条件。检查正常使用、边界情形和容易误解的情形，给后续审阅提供可讨论的具体案例。日常编辑通过 Git 留痕，并行修订使用分支。
 
-在协议仓库根 `README.md` 的“当前协议”清单新增一行，链接到新协议的 `README.md` 和 `text.txt`，标明目标版本及草案状态。首次起草时，固定历史和正式发布均填“暂无”。维护导航引用首页清单；全部协议名称集中在首页列举。
+在协议仓库根 `README.md` 的“当前协议”清单新增一行，链接到新协议的 `README.md` 和工作正文，标明目标版本及草案状态。新建许可证（`kind=license`）使用 `LICENSE.txt`，其他类型使用 `text.txt`。首次起草时，固定历史和正式发布均填“暂无”。维护导航引用首页清单，全部协议名称集中在首页列举。
+
+0.8.0 以前创建的许可证可继续使用 `text.txt`。改名时在当前草案目录将它移为 `LICENSE.txt`，一并更新仓库导航、采用指南和 Git 文件属性。每份工作稿只能有一个正文文件。文件名也参与审阅快照，改名后须重新审阅才能冻结新候选。既有版本、历史正文链接和已交付的包始终按原登记读取。
 
 **核对新增结果。** 从维护导航进入首页清单，确认既有协议仍在列，并打开新协议的介绍和工作正文。运行以下命令，核对 `inspect` 返回新 ID、目标版本、`stage=draft` 和空的 `fixed_versions`，再确认仓库检查列出全部协议且 `valid=true`：
 
@@ -158,7 +160,7 @@ registry中的审阅依据、版本说明和发布决定会进入公开登记或
 
 同一协议的每个正式版本只能登记一个发布渠道和目标。先按发布授权选定仓库外的本地目录或 [GitHub Release](#github-publication)。`publish` 一旦写入发布意图就会占用正式版本号，包括仅使用 `--prepare` 的情况。若计划在 GitHub 发布，直接走 GitHub 流程。本地演练使用临时协议仓和测试决定。同一版本完成本地交付后再改用 GitHub，或在准备后更换目标，会得到 `PUBLICATION_INTENT_CONFLICT`。
 
-在[审阅工作稿](#release-blockers)时，从仓库中的指南和预期交付目录分别检查链接。当前交付包根目录有 `text.txt`、`adoption.md`、`notes.md`、`review.json` 和发布时生成的 `manifest.json`。从两个位置分别解析相对路径，核对目标文件及章节锚点。例如 `templates/示例.md` 可以在仓库中打开，打包时却没有这个路径。可将必要内容直接写进指南，使用两处均可打开的相对链接，或链接到可读取的固定提交中的文件和章节。对于仅在交付时生成的文件，可以直接写文件名。
+在[审阅工作稿](#release-blockers)时，从仓库中的指南和预期交付目录分别检查链接。新建许可证的交付包根目录有 `LICENSE.txt`、`adoption.md`、`notes.md`、`review.json` 和发布时生成的 `manifest.json`。已按 `text.txt` 固定的候选在交付和恢复时仍使用原名。分别从仓库和交付目录解析相对路径，核对目标文件及章节锚点。例如 `templates/示例.md` 可以在仓库中打开，打包时却没有这个路径。可将必要内容直接写进指南，使用两处均可打开的相对链接，或链接到可读取的固定提交中的文件和章节。对于仅在交付时生成的文件，可以直接写文件名。
 
 候选冻结后、首次执行 `publish` 前，对该候选再核对一次。按候选登记的 `source.commit` 和 `source.files["adoption.md"]`，用 `git -C "$yunxia_protocol" show "<提交>:<路径>"` 读取实际指南，对照登记的 `files` 键和正式包新增的 `manifest.json` 检查链接。发现缺件或断链时先修正工作材料、重新审阅并用新候选号冻结，保留原候选，直到通过再准备正式版本。用 `inspect` 读取所选候选在 `fixed_versions` 中的 `package_sha256`。`publication.json` 填写 `date`、`confirmed_by`、`basis` 和 `candidate_sha256`，后者使用整个候选包摘要。
 
@@ -245,14 +247,19 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, "tooling/src")
+from yunxia.catalog import body_filename
+
 tree, agreement, version = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-record = json.loads((tree / "registry" / agreement / f"{version}.json").read_text())
+record = json.loads((tree / "registry" / agreement / f"{version}.json").read_bytes())
 source = record["source"]
-blob = f'{source["commit"]}:{source["files"]["text.txt"]}'
+source_path = source["files"][body_filename(source["files"])]
+blob = f'{source["commit"]}:{source_path}'
 body = subprocess.check_output(["git", "--no-replace-objects", "-C", str(tree), "cat-file", "blob", blob])
 if hashlib.sha256(body).hexdigest() != record["sha256"]:
     raise SystemExit("固定正文摘要不符，停止修订")
-(tree / "agreements" / agreement / "text.txt").write_bytes(body)
+working = tree / "agreements" / agreement
+(working / body_filename({p.name for p in working.iterdir()})).write_bytes(body)
 PY
   python3 -B tooling/yunxia.py agreement --repository "$yunxia_tree" revise --id "$yunxia_id" --base "$yunxia_base" --version "$yunxia_next"
   python3 -B tooling/yunxia.py agreement --repository "$yunxia_tree" inspect --id "$yunxia_id"

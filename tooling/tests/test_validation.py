@@ -104,12 +104,12 @@ class CheckIsolation(unittest.TestCase):
         self.assert_latest_error(root, 'fixture')
         self.assertEqual(extra.read_bytes(), b'\xff')
         extra.unlink()
-        body = latest/'text.txt'
+        body = latest/'LICENSE.txt'
         body.write_bytes(b'x' * body.stat().st_size)
         self.assert_latest_error(root, 'fixture')
-        self.assertNotEqual(body.read_bytes(), (delivery/'text.txt').read_bytes())
+        self.assertNotEqual(body.read_bytes(), (delivery/'LICENSE.txt').read_bytes())
         body.unlink()
-        body.symlink_to(delivery/'text.txt')
+        body.symlink_to(delivery/'LICENSE.txt')
         self.assert_latest_error(root, 'fixture')
         self.assertTrue(body.is_symlink())
         self.assertEqual(receipt_path.read_bytes(), receipt)

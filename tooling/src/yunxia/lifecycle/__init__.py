@@ -5,7 +5,9 @@ from pathlib import Path
 import os
 import shutil
 import tempfile
-from ..catalog import Catalog, reference, validate_reference, validate_review_record, validate_review_dependencies, validate_committed_review_files, validate_text, require_repository
+from ..catalog import (BODY_FILENAME, LEGACY_BODY_FILENAME, Catalog, body_filename, reference,
+                       validate_reference, validate_review_record, validate_review_dependencies,
+                       validate_committed_review_files, validate_text, require_repository)
 from .. import calendar_policy, calendar_versions, gitstore
 from ..common import CatalogError, read_json, safe_path, segment, sha256, json_bytes as encoded, atomic_write, atomic_create, canonical_sha256, parse_json, exclusive_guard
 
@@ -105,13 +107,26 @@ def metadata(root, aid):
     return m
 
 
+def _working_body(directory):
+    body_names = (BODY_FILENAME, LEGACY_BODY_FILENAME)
+    names = [path.name for path in directory.iterdir() if path.name in body_names]
+    if not names:
+        raise CatalogError('WORKING_DOCUMENT_MISSING', [str(directory / name) for name in body_names])
+    name = body_filename(names, code='WORKING_BODY_AMBIGUOUS', paths=[str(directory)])
+    path = safe_path(directory, name)
+    if not path.is_file():
+        raise CatalogError('WORKING_DOCUMENT_INVALID', [str(path)])
+    return path
+
+
 def source_snapshot(root, aid):
     m = metadata(root, aid)
     if m['base'] is not None:
         Catalog(root).resolve(m['base'])
     p = folder(root, aid)
     files = {}
-    required_texts = ('text.txt', 'README.md', 'design.md', 'review.md', 'adoption.md')
+    body_name = _working_body(p).name
+    required_texts = (body_name, 'README.md', 'design.md', 'review.md', 'adoption.md')
     names = list(required_texts)
     if safe_path(p, 'cases.json').exists():
         names.append('cases.json')
@@ -134,7 +149,7 @@ def source_snapshot(root, aid):
         if not content.strip():
             raise CatalogError('WORKING_DOCUMENT_MISSING', [str(f)])
         if name in required_texts:
-            code = 'CATALOG_TEXT_INVALID' if name == 'text.txt' else 'WORKING_DOCUMENT_INVALID'
+            code = 'CATALOG_TEXT_INVALID' if name == body_name else 'WORKING_DOCUMENT_INVALID'
             validate_text(content, code=code, paths=[str(f)])
         files[name] = sha256(content)
     agreement = {k: m[k] for k in ('agreement_id', 'name', 'kind', 'purpose', 'target_version')}
@@ -166,7 +181,8 @@ def create(root, aid, name, purpose, body, target, kind='license'):
     p.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.new-agreement-', dir=p.parent) as temp:
         stage = Path(temp)/aid; stage.mkdir()
-        (stage/'text.txt').write_bytes(body)
+        name_of_body = BODY_FILENAME if kind == 'license' else LEGACY_BODY_FILENAME
+        (stage/name_of_body).write_bytes(body)
         (stage/'agreement.json').write_bytes(encoded({'format_version':1,'agreement_id':aid,'name':name,'purpose':purpose,'kind':kind,'target_version':target,'stage':'draft','maintenance':'active','recommended':None,'review':None,'base':None}))
         for file, content in {'README.md':f'# {name}\n\n{purpose}\n', 'design.md':'# 设计依据\n\n尚待维护者填写具体设计决定与来源。\n', 'review.md':'# 审阅\n\n尚未完成审阅；未决事项待逐项记录。\n', 'adoption.md':'# 采用指南\n\n尚未完成采用路径核对；工具支持需单独登记并测试。\n'}.items():
             (stage/file).write_text(content)
@@ -278,7 +294,8 @@ def _snapshot_inputs(root, aid, commit, info, status, notes, *, recovering=False
     for rel, expected in snapshot.get('dependencies', {}).items():
         gitstore.read_blob(root, commit, rel, expected)
     validate_committed_review_files(root, commit, aid, snapshot['files'], code='REVIEW_SOURCE_CHANGED')
-    source_files = {name: f'agreements/{aid}/{name}' for name in ('text.txt', 'adoption.md')}
+    body_name = body_filename(snapshot['files'])
+    source_files = {name: f'agreements/{aid}/{name}' for name in (body_name, 'adoption.md')}
     files = {}
     for rel, expected in snapshot['files'].items():
         blob = gitstore.read_blob(root, commit, f'agreements/{aid}/{rel}', expected)
@@ -288,7 +305,7 @@ def _snapshot_inputs(root, aid, commit, info, status, notes, *, recovering=False
               'source_sha256': info['source_sha256'], 'snapshot': snapshot,
               'target_version': m['target_version']}
     record = {'format_version': 2, 'agreement_id': aid, 'display_name': m['name'], 'kind': m['kind'],
-              'sha256': files['text.txt'], 'status': status, 'publication': None,
+              'sha256': files[body_name], 'status': status, 'publication': None,
               'source': source, 'files': files}
     if notes is not None:
         record['notes'] = notes
@@ -522,7 +539,7 @@ def revise(root, aid, base, target):
     m = metadata(root,aid); entry = Catalog(root).select(aid,base)
     if m['maintenance']!='active':raise CatalogError('MAINTENANCE_INACTIVE')
     _require_available_target(root, aid, target, calendar)
-    body = safe_path(folder(root,aid),'text.txt').read_bytes()
+    body = _working_body(folder(root, aid)).read_bytes()
     if body != entry['_text']: raise CatalogError('WORKING_TEXT_DIFFERS_FROM_BASE')
     m.update(target_version=target,stage='draft',review=None,base=reference(entry))
     write(folder(root,aid)/'agreement.json',encoded(m))

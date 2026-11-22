@@ -18,12 +18,12 @@ class LatestReleaseDirectory(unittest.TestCase):
         self.root = Path(self.temp.name)/'sample'
         self.root.mkdir()
         self.target = self.root/'latest'
-        self.old = self.package('1.0', b'old\n')
+        self.old = self.package('1.0', b'old\n', body_name='text.txt')
         self.new = self.package('2.0', b'new\r\n')
         self.known = {sha256(self.old['manifest.json']), sha256(self.new['manifest.json'])}
 
-    def package(self, version, content, aid='sample'):
-        files = {'text.txt': content, 'notes.md': b'notes\n'}
+    def package(self, version, content, aid='sample', *, body_name='LICENSE.txt'):
+        files = {body_name: content, 'notes.md': b'notes\n'}
         manifest = {'agreement': {'agreement_id': aid, 'version': version, 'sha256': sha256(content)},
                     'files': {name: sha256(data) for name, data in files.items()}}
         return dict(files, **{'manifest.json': json_bytes(manifest)})

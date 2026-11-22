@@ -1,6 +1,34 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
+  "$defs": {
+    "licenseFiles": { "required": ["LICENSE.txt"], "not": { "required": ["text.txt"] } },
+    "legacyFiles": { "required": ["text.txt"], "not": { "required": ["LICENSE.txt"] } },
+    "licenseSnapshot": { "properties": { "files": { "$ref": "#/$defs/licenseFiles" } }, "required": ["files"] },
+    "legacySnapshot": { "properties": { "files": { "$ref": "#/$defs/legacyFiles" } }, "required": ["files"] }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "files": { "$ref": "#/$defs/licenseFiles" },
+        "source": { "properties": {
+          "files": { "$ref": "#/$defs/licenseFiles" },
+          "snapshot": { "$ref": "#/$defs/licenseSnapshot" }
+        } },
+        "review": { "properties": { "source_snapshot": { "$ref": "#/$defs/licenseSnapshot" } } }
+      }
+    },
+    {
+      "properties": {
+        "files": { "$ref": "#/$defs/legacyFiles" },
+        "source": { "properties": {
+          "files": { "$ref": "#/$defs/legacyFiles" },
+          "snapshot": { "$ref": "#/$defs/legacySnapshot" }
+        } },
+        "review": { "properties": { "source_snapshot": { "$ref": "#/$defs/legacySnapshot" } } }
+      }
+    }
+  ],
   "properties": {
     "format_version": {
       "const": 2
@@ -180,9 +208,6 @@
     },
     "files": {
       "type": "object",
-      "required": [
-        "text.txt"
-      ],
       "additionalProperties": {
         "type": "string",
         "pattern": "^[0-9a-f]{64}$"
@@ -207,9 +232,6 @@
         },
         "files": {
           "type": "object",
-          "required": [
-            "text.txt"
-          ],
           "additionalProperties": {
             "type": "string",
             "minLength": 1
@@ -294,7 +316,7 @@
           "version": { "pattern": "^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}-draft\\.[1-9][0-9]*$" },
           "files": {
             "required": ["adoption.md"],
-            "propertyNames": { "enum": ["text.txt", "adoption.md", "notes.md"] }
+            "propertyNames": { "enum": ["LICENSE.txt", "text.txt", "adoption.md", "notes.md"] }
           },
           "source": { "required": ["fixed_at", "snapshot", "source_sha256", "metadata_sha256", "target_version"] }
         },

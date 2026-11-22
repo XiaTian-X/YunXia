@@ -40,7 +40,7 @@ class Sources(unittest.TestCase):
         records = sources.load_catalog(self.root).describe()
         path = self.protocol/'registry/yunxia-license/0.9.3-draft.2.json'
         path.write_bytes(b'deliberately invalid uncommitted metadata')
-        (self.protocol/'agreements/yunxia-license/text.txt').write_bytes(b'uncommitted source')
+        (self.protocol/'agreements/yunxia-license/LICENSE.txt').write_bytes(b'uncommitted source')
         self.assertEqual(sources.load_catalog(self.root).describe(), records)
         self.assertEqual(distribution.source_signature(self.root), before)
         self.assertEqual(path.read_bytes(), b'deliberately invalid uncommitted metadata')
@@ -162,7 +162,7 @@ class Sources(unittest.TestCase):
         self.assertEqual(Catalog(bundle).select('fixture','1.0.0-rc.1')['renderer'],'scope-license-v1')
 
     def test_fetch_existing_repository_preserves_dirty_tree_and_pin(self):
-        path=self.protocol/'agreements/yunxia-license/text.txt';path.write_bytes(b'work in progress')
+        path=self.protocol/'agreements/yunxia-license/LICENSE.txt';path.write_bytes(b'work in progress')
         before=self.lock.read_bytes()
         with patch.object(gitstore,'run',side_effect=self.transport_to(self.bare_remote())):
             result=sources.fetch(self.root)

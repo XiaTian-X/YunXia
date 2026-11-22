@@ -156,6 +156,8 @@ class PublicationRecovery(unittest.TestCase):
         self.assertEqual(result['latest'], result['released'])
         latest = self.root / 'agreements/fixture/latest'
         with zipfile.ZipFile(io.BytesIO(self.backend.contents['fixture-1.0.0.zip'])) as artifact:
+            self.assertEqual(artifact.read('LICENSE.txt'), b'Exact terms\n')
+            self.assertNotIn('text.txt', artifact.namelist())
             self.assertEqual({p.name: p.read_bytes() for p in latest.iterdir()},
                              {name: artifact.read(name) for name in artifact.namelist()})
         self.error('PUBLICATION_REGISTRY_NOT_COMMITTED',lambda:life.verify_publication(self.root,'fixture','1.0.0',self.backend))
