@@ -304,6 +304,20 @@ with lifecycle.locked(root):
         self.assertEqual(fixed.blobs[digest],b'Original shared rule\n')
         self.assertEqual(fixed.select('fixture','rc1')['_package_sha256'],before['_package_sha256'])
 
+    def test_legacy_freeze_checks_notes_before_creating_tag(self):
+        rel = "agreements/fixture/release-notes.md"
+        notes = "Approved notes\n"
+        (self.root / rel).write_text(notes, encoding="utf-8")
+        path = self.root / "agreements/fixture/agreement.json"
+        metadata = life.metadata(self.root, "fixture")
+        path.write_bytes(life.encoded(dict(metadata, review_dependencies=[rel])))
+        self.approve()
+        self.error("REVIEWED_NOTES_MISMATCH", life.freeze, self.root, "fixture", "rc1", "Other notes")
+        self.assertIsNone(gitstore.tag_commit(self.root, "fixture/vrc1"))
+        self.assertFalse(life.record_path(self.root, "fixture", "rc1").exists())
+        fixed = life.freeze(self.root, "fixture", "rc1", notes)
+        self.assertEqual(Catalog(self.root).resolve(fixed["frozen"])["_payload"]["notes.md"], notes.encode())
+
     def test_review_dependency_declaration_change_invalidates_approval(self):
         shared=self.root/'docs/shared.md';shared.parent.mkdir();shared.write_text('Shared rule')
         path=self.root/'agreements/fixture/agreement.json'

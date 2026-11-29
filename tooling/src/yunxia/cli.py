@@ -135,7 +135,7 @@ def main(argv=None):
                     return life.fix_draft(root, a.id, a.version, notes)
                 if a.action=='freeze':
                     if a.notes is None:raise CatalogError('RELEASE_NOTES_REQUIRED')
-                    return life.freeze(root,a.id,a.version,a.notes.read_text(encoding='utf-8'))
+                    return life.freeze(root,a.id,a.version,a.notes)
                 if a.action=='publish':
                     if a.input is None or (a.destination is None)==(a.github is None):raise CatalogError('PUBLICATION_DECISION_REQUIRED')
                     decision=read_json(a.input)

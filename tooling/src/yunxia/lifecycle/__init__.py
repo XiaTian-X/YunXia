@@ -398,6 +398,23 @@ def _reserve_snapshot(root, aid, stage, requested, entries, planned, commit, req
         return chosen, stamp
 
 
+def _approved_candidate_notes(aid, info, notes):
+    path = f'agreements/{aid}/release-notes.md'
+    expected = info['source_snapshot'].get('dependencies', {}).get(path)
+    if isinstance(notes, Path):
+        # Reviewed inputs retain their exact line endings. Older CLI requests
+        # used universal newlines, which also form part of their retry identity.
+        with notes.open(encoding='utf-8', newline='' if expected is not None else None) as stream:
+            notes = stream.read()
+    if not isinstance(notes, str) or not notes.strip():
+        raise CatalogError('RELEASE_NOTES_REQUIRED')
+    if not info['review_current_and_approved']:
+        raise CatalogError('REVIEW_REQUIRED_OR_STALE')
+    if expected is not None and sha256(notes.encode('utf-8')) != expected:
+        raise CatalogError('REVIEWED_NOTES_MISMATCH', [path])
+    return notes
+
+
 def _calendar_snapshot(root, aid, version, notes, stage):
     status = 'candidate' if stage == 'rc' else 'fixed-draft'
     if version is not None:
@@ -406,8 +423,8 @@ def _calendar_snapshot(root, aid, version, notes, stage):
     info = inspect(root, aid)
     if info['agreement']['maintenance'] != 'active':
         raise CatalogError('MAINTENANCE_INACTIVE')
-    if status == 'candidate' and not info['review_current_and_approved']:
-        raise CatalogError('REVIEW_REQUIRED_OR_STALE')
+    if status == 'candidate':
+        notes = _approved_candidate_notes(aid, info, notes)
     review_record = info['agreement']['review'] if status == 'candidate' else None
     request = _snapshot_request(info['source_sha256'], review_record, notes)
     entries = {e['version']: e for e in catalog.entries if e['agreement_id'] == aid}
@@ -459,8 +476,6 @@ def fix_draft(root, aid, version=None, notes=None):
 
 
 def freeze(root, aid, version, notes):
-    if not isinstance(notes, str) or not notes.strip():
-        raise CatalogError('RELEASE_NOTES_REQUIRED')
     if calendar_policy.enabled(root):
         return _calendar_snapshot(root, aid, version, notes, 'rc')
 
@@ -469,7 +484,7 @@ def freeze(root, aid, version, notes):
     info = inspect(root, aid)
     m = info['agreement']
     if m['maintenance'] != 'active': raise CatalogError('MAINTENANCE_INACTIVE')
-    if not info['review_current_and_approved']: raise CatalogError('REVIEW_REQUIRED_OR_STALE')
+    notes = _approved_candidate_notes(aid, info, notes)
     if version == m['target_version']: raise CatalogError('CANDIDATE_VERSION_EQUALS_TARGET')
     target = record_path(root, aid, version)
     if target.exists(): raise CatalogError('FIXED_VERSION_EXISTS', [str(target)])

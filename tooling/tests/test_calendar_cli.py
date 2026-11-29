@@ -36,6 +36,43 @@ class CalendarCLI(unittest.TestCase):
         self.assertTrue(result["changed"])
         git_commit(self.root, "Enable calendar versions for this test")
 
+    def test_freeze_preserves_and_checks_reviewed_notes_bytes(self):
+        self.activate()
+        aid = "reviewed-notes"
+        body = self.sandbox / "terms.md"
+        body.write_text("Fixture terms\n")
+        self.invoke("agreement", "create", "--id", aid, "--name", "Fixture", "--purpose", "Test",
+                    "--text", str(body))
+        work = self.root / "agreements" / aid
+        source = work / "release-notes.md"
+        source.write_bytes(b"Reviewed text\r\n")
+        (work / ".gitattributes").write_text("release-notes.md -text\n")
+        rel = source.relative_to(self.root).as_posix()
+        metadata = work / "agreement.json"
+        metadata.write_text(json.dumps(dict(json.loads(metadata.read_bytes()), review_dependencies=[rel])))
+        approve(self.root, aid)
+
+        supplied = self.sandbox / "supplied.md"
+        args = ("agreement", "freeze", "--id", aid, "--notes", str(supplied))
+        for wrong in (b"Different text\r\n", b"Reviewed text\n"):
+            with self.subTest(wrong=wrong):
+                supplied.write_bytes(wrong)
+                self.assertEqual(self.invoke(*args, expect=2),
+                                 {"error": "REVIEWED_NOTES_MISMATCH", "paths": [rel]})
+                tags = subprocess.check_output(["git", "tag", "--list", aid + "/v*"], cwd=self.root)
+                self.assertEqual(tags, b"")
+                self.assertFalse((self.root / "registry" / aid).exists())
+
+        supplied.write_bytes(source.read_bytes())
+        result = self.invoke(*args)
+        self.assertEqual(self.invoke(*args, "--version", result["frozen"]["version"]), result)
+        supplied.write_bytes(b"Changed at retry\r\n")
+        retry = self.invoke(*args, "--version", result["frozen"]["version"], expect=2)
+        self.assertEqual(retry["error"], "REVIEWED_NOTES_MISMATCH")
+        record = json.loads(Path(result["registry"]).read_bytes())
+        self.assertEqual(record["notes"].encode(), source.read_bytes())
+        self.assertEqual(record["files"]["notes.md"], record["source"]["snapshot"]["dependencies"][rel])
+
     def test_policy_is_an_explicit_one_way_upgrade(self):
         marker = self.root / "repository.json"
         old = marker.read_bytes()
@@ -65,7 +102,7 @@ class CalendarCLI(unittest.TestCase):
         body = self.sandbox / "source.md"
         body.write_text("# Fictional calendar fixture\n\n## Terms\n\nExact text.\n")
         notes = self.sandbox / "notes.md"
-        notes.write_text("Fictional release notes.\n")
+        notes.write_bytes(b"Fictional release notes.\r\n")
         decision = self.sandbox / "decision.json"
         action("create", "--name", "Fixture", "--purpose", "Calendar fixture", "--text", str(body))
         git_commit(self.root, "Store fixture materials")
@@ -93,6 +130,7 @@ class CalendarCLI(unittest.TestCase):
         self.assertEqual(result["released"]["sha256"], fixed["sha256"])
         for folder in (self.sandbox / "delivery", self.root / "agreements" / aid / "latest"):
             self.assertEqual((folder / "LICENSE.md").read_bytes(), body.read_bytes())
+            self.assertEqual((folder / "notes.md").read_bytes(), b"Fictional release notes.\n")
             self.assertFalse((folder / "LICENSE.txt").exists())
             self.assertFalse((folder / "text.txt").exists())
         self.assertTrue(self.invoke("check")["valid"])

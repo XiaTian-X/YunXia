@@ -144,6 +144,8 @@ git -C "$yunxia_protocol" commit -m "Review example-license 1.0.0"
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" freeze --id example-license --version 1.0.0-rc.1 --notes /private/notes.md
 ```
 
+协议可将 `agreements/<协议ID>/release-notes.md` 列入 `review_dependencies`，把随包说明纳入审阅。此时 `freeze --notes` 提供的 UTF-8 文件须与已审稿逐字节一致，包括换行。冻结与重试都会核对其摘要。首次冻结若遇到 `REVIEWED_NOTES_MISMATCH`，本次不占用候选号；可换用已审文件，或修订说明并重新审阅后冻结。
+
 freeze核对已提交材料与当前审阅，保存源码提交、文件映射、原始字节摘要、审阅记录和版本说明，并创建本地注释标签example-license/v1.0.0-rc.1。候选固定后不能改绑源码；标签存在但指向不同提交会失败。工具不执行历史提交中的代码，不以当前工作正文替代缺失历史对象。候选号必须不同于target_version，已有版本号不能重复用于新修订。
 
 若中断发生在候选标签已创建、registry 尚未写入之间，保持原协议、候选号、材料和说明输入，重试同一冻结操作。工具沿用现有标签的原源码提交重新核对；HEAD 因无关提交前进不会要求移动标签，审阅材料改变则拒绝恢复。登记已经存在时先核验既有候选，不覆盖或重新占用版本号。
