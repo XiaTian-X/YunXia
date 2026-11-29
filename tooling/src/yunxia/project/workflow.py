@@ -27,8 +27,14 @@ OUTPUT_BASE = ''
 DRAFT_BASE = '.yunxia/draft/'
 STATE = '.yunxia/state.json'
 JOURNAL = '.yunxia/transaction.json'
-IGNORE_DIRS = {'.git', '.yunxia', '.venv', 'venv', 'node_modules', '__pycache__', '.pytest_cache'}
+IGNORE_DIRS = {'.git', '.venv', 'venv', 'node_modules', '__pycache__', '.pytest_cache'}
 PRIVATE_DIRS = {'.ssh', '.aws', '.kube', '.gnupg'}
+YUNXIA_PRIVATE_NAMES = {
+    '.yunxia', '.yunxia-local', '.yunxia-tool', '.yunxia-maintenance.guard', '.yunxia-maintenance.lock',
+    '.yunxia-latest.guard', '.yunxia-latest-transaction.json', '.yunxia-latest-previous',
+    '.yunxia-publication.guard', '.yunxia-snapshot.guard', '.yunxia-install.guard',
+}
+YUNXIA_TEMP_PREFIXES = ('.yunxia-write-', '.yunxia-stage-', '.yunxia-build-', '.yunxia-install-', '.new-agreement-')
 SECRET_PATTERNS = ('.env*', '*.pem', '*.key', '*.p12', '*.pfx', '*.jks', '*.keystore',
                    'id_rsa', 'id_ecdsa', 'id_ed25519', '.npmrc', '.pypirc', '.netrc',
                    'credentials.json', 'credentials-*.json', 'client_secret*.json', 'service-account*.json')
@@ -62,6 +68,15 @@ def relative(value):
     if not valid_relative_path(value):
         raise WorkflowError('UNSAFE_PATH')
     return value
+
+
+def yunxia_private_path(path):
+    for name in PurePosixPath(path).parts:
+        if name in YUNXIA_PRIVATE_NAMES or name.startswith(YUNXIA_TEMP_PREFIXES):
+            return True
+        if name.startswith('.yunxia-delivery-') and name.endswith(('.json', '.guard')):
+            return True
+    return False
 
 
 def local(root, rel):
@@ -600,7 +615,7 @@ def scan_tree(root, state):
             if not any(pat == '.' or rel == pat or rel.startswith(pat + '/') or pat.startswith(rel + '/') for pat in scope):
                 dirs.remove(name)
                 continue
-            if p.is_symlink() or name in IGNORE_DIRS or name in PRIVATE_DIRS:
+            if p.is_symlink() or name in IGNORE_DIRS or name in PRIVATE_DIRS or yunxia_private_path(name):
                 dirs.remove(name)
                 if name != '.yunxia':
                     skipped.append({'path': rel, 'reason': 'symlink' if p.is_symlink() else 'potential_secret' if name in PRIVATE_DIRS else 'environment_or_metadata'})
@@ -615,6 +630,8 @@ def scan_tree(root, state):
             reason = None
             if p.is_symlink():
                 reason = 'symlink'
+            elif yunxia_private_path(name):
+                reason = 'environment_or_metadata'
             elif name == '.DS_Store' or p.suffix in ('.pyc', '.pyo'):
                 reason = 'system_metadata'
             elif any(fnmatch.fnmatch(name.lower(), pattern) for pattern in SECRET_PATTERNS) or rel == '.codex/auth.json':
@@ -1002,6 +1019,8 @@ def generate(root, mode='draft', write=False):
 def artifact_files(artifact, prefix='', *, scanned_sizes=None):
     if prefix:
         prefix = relative(prefix).rstrip('/') + '/'
+        if yunxia_private_path(prefix):
+            raise WorkflowError('PRIVATE_STATE_INCLUDED', [prefix.rstrip('/')])
     entries = {}
     scanned_sizes = scanned_sizes or {}
     unverified_bytes = 0
@@ -1116,7 +1135,7 @@ def verify(root, mode='adopt', artifact=None, prefix=''):
                 issues.append({'code': 'ARTIFACT_MISSING_OR_CHANGED', 'paths': [rel]})
         known = set(generation['files']) | set(state['snapshot']['files']) | set(state['managed_outputs'])
         for rel in entries:
-            if '.yunxia' in PurePosixPath(rel).parts:
+            if yunxia_private_path(rel):
                 issues.append({'code': 'PRIVATE_STATE_INCLUDED', 'paths': [rel]})
             elif rel not in known:
                 issues.append({'code': 'UNSCANNED_ARTIFACT_FILE', 'paths': [rel]})
@@ -1179,7 +1198,7 @@ def verify_all(root, artifact=None, prefix=''):
             if entries.get(path)!=wanted:
                 issues.append({'code':'ARTIFACT_MISSING_OR_CHANGED','paths':[path]})
         for path,actual in entries.items():
-            if '.yunxia' in PurePosixPath(path).parts:
+            if yunxia_private_path(path):
                 issues.append({'code':'PRIVATE_STATE_INCLUDED','paths':[path]})
             elif path not in known:
                 issues.append({'code':'UNSCANNED_ARTIFACT_FILE','paths':[path]})

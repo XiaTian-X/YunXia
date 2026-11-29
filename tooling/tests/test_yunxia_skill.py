@@ -1,6 +1,7 @@
 """Behavioral tests against temporary target projects, never the source package."""
 import base64
 import copy
+import html
 import json
 import os
 from pathlib import Path
@@ -153,6 +154,27 @@ class YunXiaWorkflow(unittest.TestCase):
         self.assertTrue(yx.active_answer(state, 'src/other.py'))
         self.assertFalse(yx.active_answer(state, 'src/main.py'))
 
+    def test_selected_file_preserves_its_public_scope_and_attribution(self):
+        scan = self.scan()
+        note = 'Only the edits by Sample author.\nExcerpt [A|B] <Example> & `code` retains its original notice.'
+        payload = self.facts()
+        payload['assets'][0]['public_notice'] = note
+        payload['adoption'] = {'authorized': True, 'accept_draft': True, 'date': '2026-10-24',
+                               'snapshot_id': scan['snapshot_id']}
+        self.answer(payload)
+        self.generate('adopt')
+        rights = (self.root / 'PROJECT-RIGHTS.md').read_text(encoding='utf-8')
+        row = next(line for line in rights.splitlines() if line.startswith('| src/main.py |'))
+        path, digest, scope = (cell.strip() for cell in row.strip('|').split('|'))
+        self.assertEqual(path, 'src/main.py')
+        self.assertEqual(digest, yx.digest((self.root / path).read_bytes()))
+        self.assertNotIn('<Example>', scope)
+        self.assertNotIn('[A', scope)
+        public_note = scope.split('公开说明：', 1)[1]
+        self.assertEqual(html.unescape(public_note.replace('<br>', '\n')), note)
+        self.assertNotIn('PRIVATE-SOURCE-EVIDENCE', rights)
+        self.assertTrue(yx.verify(self.root)['structure_valid'])
+
     def test_rename_provides_hint_and_retains_previous_evidence(self):
         self.scan()
         self.answer(self.facts())
@@ -246,6 +268,45 @@ class YunXiaWorkflow(unittest.TestCase):
         result = self.scan()
         self.assertNotIn('DO-NOT-ECHO', json.dumps(result))
         self.assertEqual({x['path'] for x in result['skipped']}, {'.env', 'private.pem', 'link.txt'})
+
+    def test_protocol_workspaces_stay_out_of_the_project_scan(self):
+        public = ('.github/workflows/check.yml', '.gitignore', '.gitattributes', '.yunxia-user-guide.md')
+        private = ('.yunxia-local/evidence.md', '.yunxia-tool/tooling/engine.py',
+                   '.yunxia-maintenance.guard', 'agreements/example/.yunxia-latest-previous/notes.md')
+        for rel in public + private:
+            self.write(rel, 'test input')
+        result = yx.scan(self.root, persist=False)
+        self.assertEqual(set(result['files']), {'src/main.py', *public})
+        skipped = {item['path'] for item in result['skipped']}
+        self.assertEqual(skipped, {'.yunxia-local', '.yunxia-tool', '.yunxia-maintenance.guard',
+                                  'agreements/example/.yunxia-latest-previous'})
+
+    def test_delivery_reports_protocol_maintenance_material_in_directories_and_archives(self):
+        self.adopt()
+        bundle = Path(self.temp.name) / 'bundle'
+        for rel in ('src/main.py', 'LICENSE.txt', 'PROJECT-RIGHTS.md'):
+            target = bundle / 'project' / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.root / rel, target)
+        private = {'.yunxia-local/confirmation.md', '.yunxia-tool/docs/private.md', '.yunxia-maintenance.guard'}
+        for rel in private:
+            target = bundle / 'project' / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text('private fixture')
+        archive = Path(self.temp.name) / 'bundle.zip'
+        with zipfile.ZipFile(archive, 'w') as z:
+            for item in bundle.rglob('*'):
+                if item.is_file():
+                    z.write(item, item.relative_to(bundle).as_posix())
+        for artifact in (bundle, archive):
+            for verify in (yx.verify, yx.verify_all):
+                with self.subTest(artifact=artifact.name, verifier=verify.__name__):
+                    result = verify(self.root, artifact=artifact, prefix='project')
+                    self.assertFalse(result['structure_valid'])
+                    self.assertEqual({p for issue in result['issues'] if issue['code'] == 'PRIVATE_STATE_INCLUDED'
+                                      for p in issue['paths']}, private)
+                    self.assert_error('PRIVATE_STATE_INCLUDED', verify, self.root, artifact=artifact,
+                                      prefix='project/.yunxia-local')
 
     def test_state_symlink_and_path_traversal_rejected(self):
         outside = Path(self.temp.name) / 'outside'

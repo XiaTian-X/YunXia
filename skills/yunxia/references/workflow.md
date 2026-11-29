@@ -6,7 +6,7 @@
 python3 -B ENGINE project catalog
 python3 -B ENGINE project --root /project scan --read-only
 python3 -B ENGINE project --root /project scan
-python3 -B ENGINE project --root /project select --agreement yunxia-license --version 0.9.3-draft.2
+python3 -B ENGINE project --root /project select --agreement yunxia-license --version 2026.11.29
 python3 -B ENGINE project --root /project questions
 python3 -B ENGINE project --root /project answer --input /private/answers.json
 python3 -B ENGINE project --root /project generate --mode draft --write
@@ -25,11 +25,11 @@ python3 -B ENGINE project --root /project verify --artifact /delivery/project.zi
   "identity": {"project_name": "实际项目", "licensor": "实际许可主体", "role": "实际身份"},
   "delivery": {"audience": "实际接收者", "description": "实际交付方式"},
   "assets": [{"paths": ["src/main.py"], "disposition": "selected", "origin": "human", "basis": "实际来源依据"}],
-  "adoption": {"authorized": true, "accept_draft": true, "date": "2026-10-25", "snapshot_id": "使用scan返回的值", "agreement": {"agreement_id": "yunxia-license", "version": "0.9.3-draft.2", "sha256": "使用catalog返回的完整摘要"}}
+  "adoption": {"authorized": true, "accept_draft": false, "date": "2026-11-29", "snapshot_id": "使用scan返回的值", "agreement": {"agreement_id": "yunxia-license", "version": "2026.11.29", "sha256": "使用catalog返回的完整摘要"}}
 }
 ```
 
-示例不是事实或授权。资产 origin 可为 human、ai、mixed、third_party、unknown；disposition 可为 selected、preserve、exclude、pending。unknown 不能直接确认 selected。preserve 需要 `license_files` 指向扫描范围内的原声明，可附 `public_notice`。现有许可证或署名文件改授需要明确 `replace_existing_license: true`，不能从普通扫描推定。身份、交付和来源事实按实际情况提供，不要求把每个字段都一次补齐。
+示例不是事实或授权。资产 origin 可为 human、ai、mixed、third_party、unknown；disposition 可为 selected、preserve、exclude、pending。unknown 不能直接确认 selected。混合文件可以在 selected 项的 `public_notice` 中列明选入的段落、应保留的来源署名及例外。生成的 `PROJECT-RIGHTS.md` 按文件展示这段公开说明。preserve 需要 `license_files` 指向扫描范围内的原声明，可附 `public_notice`。现有许可证或署名文件改授需要明确 `replace_existing_license: true`，不能从普通扫描推定。身份、交付和来源事实按实际情况提供，不要求把每个字段都一次补齐。
 
 `public_ai_statement`仅用于已经确认可以公开的摘要；内部basis不进入公开材料。`defer: ["identity", "delivery", "adoption"]`表示未知或暂缓，没有授权效果。采用引用与scan快照必须匹配。正式版可使用accept_draft=false；草案需真实接受其草案状态。
 
@@ -40,7 +40,7 @@ python3 -B ENGINE project --root /project verify --artifact /delivery/project.zi
 ```bash
 python3 -B ENGINE project --root /project --unit code scope --path src
 python3 -B ENGINE project --root /project --unit code scan
-python3 -B ENGINE project --root /project --unit code select --agreement yunxia-license --version 0.9.3-draft.2
+python3 -B ENGINE project --root /project --unit code select --agreement yunxia-license --version 2026.11.29
 python3 -B ENGINE project --root /project --unit code questions
 ```
 

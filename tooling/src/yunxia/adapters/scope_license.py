@@ -1,4 +1,12 @@
 """Tested scope-license-v1 renderer. Runtime code, never catalog-provided code."""
+from html import escape
+
+
+def table_notice(text):
+    # Preserve the wording as plain text inside a Markdown table cell.
+    entities = {ord(char): f'&#{ord(char)};' for char in '\\|`*_~[]'}
+    normalized = text.replace('\r\n', '\n').replace('\r', '\n')
+    return escape(normalized, quote=False).translate(entities).replace('\n', '<br>')
 
 
 def primary_license_name(files):
@@ -42,7 +50,7 @@ def render(engine, root, state, mode):
              '接收者：' + md(delivery.get('audience', '待确认')), '']
     if mode == 'adopt':
         lines += ['采用日期：' + md(state['adoption']['date']), '',
-                  '上述主体依据其确认的权限，将下表“所选协议范围”中的确切内容按上述固定版本授权。',
+                  '上述主体依据其确认的权限，将下表“所选协议范围”中的内容按上述固定版本授权。各行的公开说明可进一步限定该文件中选入的部分。',
                   '分别许可和排除项不因本声明改授；原有有效授权、署名和适用条件按其依据保留。', '']
     lines += ['| 文件 | 内容 SHA-256 | 范围 |', '|---|---|---|']
     names = {'selected': '所选协议范围', 'preserve': '保留原许可', 'exclude': '排除于本次授权', 'pending': '待核'}
@@ -50,7 +58,10 @@ def render(engine, root, state, mode):
     for rel, item in sorted(state['snapshot']['files'].items()):
         a = active_answer(state, rel)
         disposition = a.get('disposition', 'pending')
-        lines.append(f'| {md(rel)} | {item["sha256"]} | {names[disposition]} |')
+        scope = names[disposition]
+        if disposition == 'selected' and a.get('public_notice'):
+            scope += '<br>公开说明：' + table_notice(a['public_notice'])
+        lines.append(f'| {md(rel)} | {item["sha256"]} | {scope} |')
         if disposition == 'preserve':
             third += ['- 对象：' + md(rel), '  声明文件：' + '、'.join(md(p) for p in a['notice_hashes'])]
             if a.get('public_notice'):

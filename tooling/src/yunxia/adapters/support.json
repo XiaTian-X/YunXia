@@ -27,6 +27,15 @@
       },
       "adapter": "scope-license-v1",
       "output_name": "LICENSE.yunxia-0.9.3.txt"
+    },
+    {
+      "agreement": {
+        "agreement_id": "yunxia-license",
+        "version": "2026.11.29",
+        "sha256": "a95408fc50c874839c72333169f33d46806fed71fe6be51add8ba2c39109e47a"
+      },
+      "adapter": "scope-license-v1",
+      "output_name": "LICENSE.yunxia-2026.11.29.md"
     }
   ]
 }

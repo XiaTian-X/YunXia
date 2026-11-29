@@ -3,11 +3,14 @@ import json
 import subprocess
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'tooling/src'))
 from yunxia.catalog import Catalog, reference
 from yunxia.gitstore import read_blob
+from yunxia.project import workflow
 from yunxia.sources import load_catalog, read_lock, source_path
 
 
@@ -54,6 +57,36 @@ class RealProtocolMigration(unittest.TestCase):
         protocol=Catalog(self.protocol,commit=self.source['commit'])
         for entry in protocol.entries:
             self.assertEqual(composed.resolve(reference(entry))['_text'],entry['_text'])
+
+    def test_2026_11_29_release_generates_the_published_markdown(self):
+        catalog = load_catalog(ROOT)
+        release = catalog.select('yunxia-license', '2026.11.29')
+        self.assertEqual(release['status'], 'released')
+        self.assertEqual(release['publication']['state'], 'published')
+        self.assertIn('adopt', release['capabilities'])
+        expected = read_blob(self.protocol, release['source']['commit'],
+                             release['source']['files']['LICENSE.md'], release['sha256'])
+        with tempfile.TemporaryDirectory() as folder, patch.object(workflow, 'catalog', return_value=catalog):
+            project = Path(folder)
+            (project / 'example.md').write_text('Original example.\n', encoding='utf-8')
+            with workflow.lock(project):
+                scan = workflow.scan(project)
+                workflow.select_agreement(project, 'yunxia-license', '2026.11.29')
+                workflow.answer(project, {
+                    'confirmed_by': 'Fixture author', 'basis': 'Integration test only',
+                    'identity': {'project_name': 'Example', 'licensor': 'Fixture author', 'role': 'author'},
+                    'delivery': {'audience': 'readers', 'description': 'Markdown files'},
+                    'assets': [{'paths': ['example.md'], 'disposition': 'selected',
+                                'origin': 'human', 'basis': 'Original fixture text'}],
+                    'adoption': {'authorized': True, 'accept_draft': False, 'date': '2026-11-29',
+                                 'snapshot_id': scan['snapshot_id'], 'agreement': reference(release)},
+                })
+                workflow.generate(project, 'adopt', write=True)
+            self.assertEqual((project / 'LICENSE.md').read_bytes(), expected)
+            rights = (project / 'PROJECT-RIGHTS.md').read_text(encoding='utf-8')
+            for field in ('Fixture author', 'example.md', '2026.11.29', release['sha256']):
+                self.assertIn(field, rights)
+            self.assertTrue(workflow.verify(project)['structure_valid'])
 
 
 if __name__=='__main__':unittest.main()

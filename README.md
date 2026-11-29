@@ -33,10 +33,10 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 维护工具与 Skill | 0.9.1 |
+| 维护工具与 Skill | 0.9.2 |
 | 协议仓库默认位置 | `repositories/YunXia-Agreements/`，父仓整体忽略 |
 | 构建协议来源 | [sources.lock.json](sources.lock.json) 固定仓库与完整目录提交 |
-| 当前构建收录 | 允夏许可证的三份 imported-draft，确切范围由来源锁决定 |
+| 当前构建收录 | 《允夏宽松许可证》正式版 [2026.11.29](https://github.com/XiaTian-X/YunXia-Agreements/releases/tag/yunxia-license/v2026.11.29) 及五份历史草案或候选；可采用版本见 `project catalog` |
 | 协议最新工作状态 | 在 [协议仓库](https://github.com/XiaTian-X/YunXia-Agreements) 查看，与本构建快照分别维护 |
 | 项目采用状态 | 格式 3，使用协议 ID、版本、SHA-256 三字段引用 |
 | 运行环境 | Python 3.11+；写入与恢复需要支持 POSIX 文件锁的系统 |
