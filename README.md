@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="#当前状态">当前状态</a> ·
+  <a href="#仓库许可与声明">仓库许可与声明</a> ·
   <a href="#项目能力">项目能力</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#目录结构">目录结构</a> ·
@@ -33,7 +34,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 维护工具与 Skill | 0.9.2 |
+| 维护工具与 Skill | 0.9.3 |
 | 协议仓库默认位置 | `repositories/YunXia-Agreements/`，父仓整体忽略 |
 | 构建协议来源 | [sources.lock.json](sources.lock.json) 固定仓库与完整目录提交 |
 | 当前构建收录 | 《允夏宽松许可证》正式版 [2026.11.29](https://github.com/XiaTian-X/YunXia-Agreements/releases/tag/yunxia-license/v2026.11.29) 及五份历史草案或候选；可采用版本见 `project catalog` |
@@ -42,6 +43,12 @@
 | 运行环境 | Python 3.11+；写入与恢复需要支持 POSIX 文件锁的系统 |
 
 协议仓库的 registry 是固定版本与发布事实的唯一维护位置。历史正文从确切 Git 对象读取，迁移保留旧引用所需的固定历史来源分支，不在当前工作树复制历版正文。工具更新不会改变项目已采用的协议。
+
+## 仓库许可与声明
+
+夏Xià于 2026 年 11 月 30 日以个人身份，将本仓有权授权的原创工具代码、适配器、Skill 指令、文档、测试及配置按《允夏宽松许可证》`2026.11.29` 提供，公开署名为夏Xià。交付需要依赖本许可的材料时，按第 5 节提供适用的权利声明、署名、许可证名称、确切版本和全文。根目录的许可全文及随附声明可随所选材料原样复制、转交。[许可证全文](LICENSE.md) · [逐文件授权范围](PROJECT-RIGHTS.md) · [第三方与保留声明](THIRD-PARTY.md)
+
+项目由夏Xià提出想法，使用 OpenAI 的 AI 工具实现。独立协议仓的内容、历史材料、外部依赖及品牌标识各有其权利依据。夏Xià有权处分的目录材料可以随官方离线 Skill 包原样复制、分发，并保留原有声明与例外。[AI 使用说明](AI-USAGE.md) · [来源与例外](docs/project-rights.md) · [离线 Skill 的随包声明](skills/yunxia/NOTICES.md)
 
 ## 项目能力
 
@@ -139,7 +146,3 @@ make skill-install
 | 通过 Agent 适配具体项目 | [Skill 入口](skills/yunxia/SKILL.md) · [项目工作流](skills/yunxia/references/workflow.md) |
 | 恢复项目未完成事务 | [事务恢复](skills/yunxia/references/recovery.md) |
 | 查看工具变化 | [变更记录](CHANGELOG.md) |
-
-## 仓库自身的许可与来源
-
-协议收录、工具安装和技术检查不自动形成对本仓库内容的统一授权。仓库自身正式采用及完整权属事实仍待确认，具体范围和来源见 [项目说明](docs/project-rights.md)。私有证据、凭证、环境、缓存、生成物和采用项目状态不进入公开提交。

@@ -330,6 +330,19 @@ def using_unit(unit):
         configure_unit(previous)
 
 
+def secret_name(name):
+    return any(fnmatch.fnmatch(name.lower(), pattern) for pattern in SECRET_PATTERNS)
+
+
+def public_git_scope_path(path):
+    if path in ('.gitignore', '.gitattributes'):
+        return True
+    parts = PurePosixPath(path).parts
+    return parts[0] == '.github' and all(
+        not part.startswith('.') and part not in IGNORE_DIRS and not secret_name(part)
+        for part in parts[1:])
+
+
 def validate_scope(paths):
     if not isinstance(paths, list) or not paths or not all(isinstance(p,str) for p in paths) or len(set(paths)) != len(paths):
         raise WorkflowError('SCOPE_FORMAT')
@@ -337,7 +350,11 @@ def validate_scope(paths):
         if p == '.':
             continue
         relative(p)
-        if any(part.startswith('.') or part in IGNORE_DIRS or part in PRIVATE_DIRS for part in PurePosixPath(p).parts) or any(c in p for c in '*?['):
+        if any(c in p for c in '*?['):
+            raise WorkflowError('SCOPE_PATH_INVALID')
+        if public_git_scope_path(p):
+            continue
+        if any(part.startswith('.') or part in IGNORE_DIRS or part in PRIVATE_DIRS for part in PurePosixPath(p).parts):
             raise WorkflowError('SCOPE_PATH_INVALID')
 
 
@@ -603,8 +620,11 @@ def scan_tree(root, state):
     generated = set(state.get('managed_outputs', {})) | {p for g in state['generations'].values() for p in g['files']}
     for other in other_states(root):
         generated.update(other.get('managed_outputs', {}))
-    def included(rel):
-        return any(p == '.' or rel == p or rel.startswith(p + '/') for p in scope)
+    def included(rel, *, directory=False):
+        return any(p == '.' or rel == p or rel.startswith(p + '/') or (directory and p.startswith(rel + '/'))
+                   for p in scope)
+    def restricted_git_entry(rel):
+        return '.' not in scope and rel.startswith('.') and not public_git_scope_path(rel)
     def walk_error(error):
         raise WorkflowError('SCAN_READ_ERROR') from error
     for directory, dirs, names in os.walk(root, topdown=True, followlinks=False, onerror=walk_error):
@@ -612,13 +632,19 @@ def scan_tree(root, state):
         for name in sorted(dirs[:]):
             p = parent / name
             rel = p.relative_to(root).as_posix()
-            if not any(pat == '.' or rel == pat or rel.startswith(pat + '/') or pat.startswith(rel + '/') for pat in scope):
+            if not included(rel, directory=True):
                 dirs.remove(name)
                 continue
-            if p.is_symlink() or name in IGNORE_DIRS or name in PRIVATE_DIRS or yunxia_private_path(name):
+            restricted = restricted_git_entry(rel)
+            if p.is_symlink() or name in IGNORE_DIRS or name in PRIVATE_DIRS or yunxia_private_path(name) or restricted:
                 dirs.remove(name)
-                if name != '.yunxia':
-                    skipped.append({'path': rel, 'reason': 'symlink' if p.is_symlink() else 'potential_secret' if name in PRIVATE_DIRS else 'environment_or_metadata'})
+                if name != '.yunxia' or restricted:
+                    reason = 'environment_or_metadata'
+                    if p.is_symlink():
+                        reason = 'symlink'
+                    elif name in PRIVATE_DIRS or (restricted and secret_name(name)):
+                        reason = 'potential_secret'
+                    skipped.append({'path': rel, 'reason': reason})
         dirs.sort()
         for name in sorted(names):
             p = parent / name
@@ -634,8 +660,10 @@ def scan_tree(root, state):
                 reason = 'environment_or_metadata'
             elif name == '.DS_Store' or p.suffix in ('.pyc', '.pyo'):
                 reason = 'system_metadata'
-            elif any(fnmatch.fnmatch(name.lower(), pattern) for pattern in SECRET_PATTERNS) or rel == '.codex/auth.json':
+            elif secret_name(name) or rel == '.codex/auth.json':
                 reason = 'potential_secret'
+            elif restricted_git_entry(rel):
+                reason = 'environment_or_metadata'
             elif not stat.S_ISREG((info := p.stat()).st_mode):
                 reason = 'non_regular_file'
             if reason:

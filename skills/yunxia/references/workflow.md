@@ -37,6 +37,8 @@ python3 -B ENGINE project --root /project verify --artifact /delivery/project.zi
 
 先设置范围，再扫描和选择；路径是项目相对文件或目录，不接受通配符和私有目录。目录下新增内容会在下次扫描进入待核。
 
+源码仓若仅交付已跟踪文件，可用 `git ls-files -z` 取得实际路径，剔除 Skill 已管理的输出后，给默认 main 单元的 `scope` 逐项传入 `--path`。支持根目录的 `.github/` 普通文件、`.gitignore` 和 `.gitattributes`。跟踪文件增删时更新范围，用 `scan --read-only` 将候选文件与实际交付清单比对，再保存扫描结果。普通项目也可直接指定要交付的路径，无需安装 Git。
+
 ```bash
 python3 -B ENGINE project --root /project --unit code scope --path src
 python3 -B ENGINE project --root /project --unit code scan

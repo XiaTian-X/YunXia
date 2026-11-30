@@ -122,8 +122,38 @@ class Units(unittest.TestCase):
         with w.using_unit('code'):
             with self.assertRaises(w.WorkflowError) as cm:w.scan(self.root)
             self.assertEqual(cm.exception.code,'UNIT_SCOPE_REQUIRED')
-            for path in ['../outside','.yunxia','src/*']:
-                with self.assertRaises(w.WorkflowError):w.set_scope(self.root,[path])
+            for path in ('../outside', '.yunxia', 'src/*', '.github/.private/x', '.github/key.pem',
+                         '.github/workflows/.env', 'nested/.github/x', '.gitignore/subfile', '.git/config'):
+                with self.subTest(path=path), self.assertRaises(w.WorkflowError):
+                    w.set_scope(self.root, [path])
+
+    def test_explicit_public_git_paths_select_only_public_files_and_survive_reload(self):
+        public = ('.github/workflows/ci.yml', '.github/CODEOWNERS', '.gitignore', '.gitattributes')
+        other = ('.github/.private/note.md', '.github/credentials.json', '.github/cache.key/file',
+                 '.github/workflows/.draft.yml', '.github/workflows/id_ed25519',
+                 '.yunxia-local/evidence.md', 'dist/generated.md', 'repositories/other/README.md')
+        for rel in public + other:
+            path = self.root/rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('fixture\n')
+        scope = ['.github', '.gitignore', '.gitattributes']
+        self.project_cli('main', 'scope', '--path', '.github', '--path', '.gitignore', '--path', '.gitattributes')
+        self.assertEqual(w.load_state(self.root)['scope'], scope)
+        scan = self.project_cli('main', 'scan', '--read-only')
+        self.assertEqual(set(scan['files']), set(public))
+        self.assertEqual({i['path']: i['reason'] for i in scan['skipped']}, {
+            '.github/.private': 'environment_or_metadata', '.github/cache.key': 'potential_secret',
+            '.github/credentials.json': 'potential_secret', '.github/workflows/.draft.yml': 'environment_or_metadata',
+            '.github/workflows/id_ed25519': 'potential_secret',
+        })
+        self.project_cli('main', 'scope', '--path', public[0])
+        scan = self.project_cli('main', 'scan', '--read-only')
+        self.assertEqual(set(scan['files']), {public[0]})
+        self.assertEqual(scan['skipped'], [])
+        self.adopt('main', public[0], public[0])
+        with self.assertRaises(w.WorkflowError) as overlap:
+            self.adopt('ci', public[0], public[0])
+        self.assertEqual(overlap.exception.code, 'ADOPTION_SCOPE_OVERLAP')
 
     def test_combined_delivery_checks_all_units_and_private_state(self):
         self.adopt('code','src','src/a.py');self.adopt('docs','docs','docs/a.md')

@@ -1,0 +1,3 @@
+# These two copies carry the fixed license bytes, including on CRLF checkouts.
+/LICENSE.md -text
+/skills/yunxia/LICENSE.md -text

@@ -9,6 +9,7 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'tooling/src'))
 from yunxia.catalog import Catalog, reference
+from yunxia.distribution import source_snapshot
 from yunxia.gitstore import read_blob
 from yunxia.project import workflow
 from yunxia.sources import load_catalog, read_lock, source_path
@@ -87,6 +88,15 @@ class RealProtocolMigration(unittest.TestCase):
             for field in ('Fixture author', 'example.md', '2026.11.29', release['sha256']):
                 self.assertIn(field, rights)
             self.assertTrue(workflow.verify(project)['structure_valid'])
+
+    def test_offline_tool_license_and_notices_ship_with_the_engine(self):
+        release = load_catalog(ROOT).select('yunxia-license', '2026.11.29')
+        files = source_snapshot(ROOT)['files']
+        self.assertEqual((ROOT / 'LICENSE.md').read_bytes(), release['_text'])
+        self.assertEqual(files['LICENSE.md'], release['_text'])
+        self.assertEqual(files['NOTICES.md'], (ROOT / 'skills/yunxia/NOTICES.md').read_bytes())
+        self.assertIn(b'](NOTICES.md)', files['SKILL.md'])
+        self.assertIn(b'](LICENSE.md)', files['NOTICES.md'])
 
 
 if __name__=='__main__':unittest.main()
