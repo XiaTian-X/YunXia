@@ -9,6 +9,7 @@
 | 准备协议仓库指定的工具 | [固定工具链准备](development.md#toolchain) | 可信来源、确切提交及经过核对的执行目录 |
 | 从想法立项并起草 | [设立与起草](maintenance.md#create) | 明确目标、条款取舍、稳定 ID、草案及待核项 |
 | 修改正文、说明或名称 | [修改工作材料](maintenance.md#edit) | 变更依据、影响范围及相应审阅更新 |
+| 起草或更新官方声明和模板 | [官方声明格式规范](maintenance.md#notice-format) | 许可人、公开署名、适用范围及确切版本的写法 |
 | 启用日期版本或固定普通草案 | [日期版本与草案快照](maintenance.md#calendar-versions) | 仓库策略、北京时间版本号、可引用的固定草案 |
 | 审阅条款和当前材料 | [审阅与冻结](maintenance.md#review) | 有依据的分析、真实决定及未决项 |
 | 判断未决事项是否阻止发布 | [未决事项的处理](maintenance.md#release-blockers) | 本版须解决的问题、发布前提及具体采用条件 |

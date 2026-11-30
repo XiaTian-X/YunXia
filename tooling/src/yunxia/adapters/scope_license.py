@@ -2,11 +2,19 @@
 from html import escape
 
 
-def table_notice(text):
-    # Preserve the wording as plain text inside a Markdown table cell.
+def literal_text(text):
+    # Preserve names and notices as visible text, including inside Markdown table cells.
     entities = {ord(char): f'&#{ord(char)};' for char in '\\|`*_~[]'}
     normalized = text.replace('\r\n', '\n').replace('\r', '\n')
     return escape(normalized, quote=False).translate(entities).replace('\n', '<br>')
+
+
+def literal_name(name):
+    text = literal_text(name)
+    # Preformatted names retain significant spaces when displayed or copied.
+    if '  ' in name or '\t' in name or name.startswith(' ') or name.endswith(' '):
+        return '<pre>' + text.replace('\t', '&#9;') + '</pre>'
+    return text
 
 
 def primary_license_name(files):
@@ -41,16 +49,19 @@ def render(engine, root, state, mode):
     delivery = state['profile'].get('delivery', {})
     lines = ['# 项目权利与许可范围', '',
              '状态：' + ('草稿；尚未形成采用声明。' if mode == 'draft' else '依据记录中的用户授权生成；权限依据未经独立核验。'), '',
-             '项目：' + md(identity.get('project_name', '待确认')),
-             '许可主体：' + md(identity.get('licensor', '待确认')),
-             '身份：' + md(identity.get('role', '待确认')), '',
-             f'协议：{md(agreement["display_name"])}；版本：{md(agreement["version"])}；状态：{md(agreement["status"])}。',
-             f'协议ID：{md(agreement["agreement_id"])}；固定全文：{license_name}；SHA-256：{agreement["sha256"]}。',
-             '交付范围：' + md(delivery.get('description', '待确认')),
-             '接收者：' + md(delivery.get('audience', '待确认')), '']
+             '- 项目：' + literal_text(identity.get('project_name', '待确认')),
+             '- 许可人：' + literal_name(identity.get('licensor', '待确认'))]
+    if 'public_attribution' in identity:
+        lines.append('- 公开署名：' + literal_name(identity['public_attribution']))
+    lines += ['- 身份：' + literal_text(identity.get('role', '待确认')), '',
+              f'- 许可证：{literal_text(agreement["display_name"])}（`{agreement["version"]}`，{md(agreement["status"])}）',
+              f'- 协议 ID：`{agreement["agreement_id"]}`',
+              f'- 固定全文：`{license_name}`（SHA-256 `{agreement["sha256"]}`）',
+              '- 交付范围：' + md(delivery.get('description', '待确认')),
+              '- 接收者：' + md(delivery.get('audience', '待确认')), '']
     if mode == 'adopt':
         lines += ['采用日期：' + md(state['adoption']['date']), '',
-                  '上述主体依据其确认的权限，将下表“所选协议范围”中的内容按上述固定版本授权。各行的公开说明可进一步限定该文件中选入的部分。',
+                  '上述许可人依据其确认的权限，将下表“所选协议范围”中的内容按上述固定版本授权。各行的公开说明可进一步限定该文件中选入的部分。',
                   '分别许可和排除项不因本声明改授；原有有效授权、署名和适用条件按其依据保留。', '']
     lines += ['| 文件 | 内容 SHA-256 | 范围 |', '|---|---|---|']
     names = {'selected': '所选协议范围', 'preserve': '保留原许可', 'exclude': '排除于本次授权', 'pending': '待核'}
@@ -60,12 +71,12 @@ def render(engine, root, state, mode):
         disposition = a.get('disposition', 'pending')
         scope = names[disposition]
         if disposition == 'selected' and a.get('public_notice'):
-            scope += '<br>公开说明：' + table_notice(a['public_notice'])
+            scope += '<br>公开说明：' + literal_text(a['public_notice'])
         lines.append(f'| {md(rel)} | {item["sha256"]} | {scope} |')
         if disposition == 'preserve':
             third += ['- 对象：' + md(rel), '  声明文件：' + '、'.join(md(p) for p in a['notice_hashes'])]
             if a.get('public_notice'):
-                third += ['  公开说明：' + md(a['public_notice'])]
+                third += ['  公开说明：' + literal_text(a['public_notice'])]
     lines += ['', '范围按列出的内容快照确定。文件名和管理记录不是额外的下游许可条件。',
               '排除项只表示未由本声明授权，不证明其不在交付物中或无需履行其他条件。',
               '扫描覆盖限制与内部证据单独保存；文件整理不能补足缺失的权限。', '']

@@ -22,14 +22,23 @@ python3 -B ENGINE project --root /project verify --artifact /delivery/project.zi
 {
   "confirmed_by": "实际确认者",
   "basis": "内部确认依据",
-  "identity": {"project_name": "实际项目", "licensor": "实际许可主体", "role": "实际身份"},
+  "identity": {
+    "project_name": "实际项目",
+    "licensor": "实际许可人",
+    "role": "实际身份或代表关系",
+    "public_attribution": "许可人明确指定的公开署名"
+  },
   "delivery": {"audience": "实际接收者", "description": "实际交付方式"},
   "assets": [{"paths": ["src/main.py"], "disposition": "selected", "origin": "human", "basis": "实际来源依据"}],
   "adoption": {"authorized": true, "accept_draft": false, "date": "2026-11-29", "snapshot_id": "使用scan返回的值", "agreement": {"agreement_id": "yunxia-license", "version": "2026.11.29", "sha256": "使用catalog返回的完整摘要"}}
 }
 ```
 
-示例不是事实或授权。资产 origin 可为 human、ai、mixed、third_party、unknown；disposition 可为 selected、preserve、exclude、pending。unknown 不能直接确认 selected。混合文件可以在 selected 项的 `public_notice` 中列明选入的段落、应保留的来源署名及例外。生成的 `PROJECT-RIGHTS.md` 按文件展示这段公开说明。preserve 需要 `license_files` 指向扫描范围内的原声明，可附 `public_notice`。现有许可证或署名文件改授需要明确 `replace_existing_license: true`，不能从普通扫描推定。身份、交付和来源事实按实际情况提供，不要求把每个字段都一次补齐。
+`identity.licensor` 填作出本次授权的个人或组织。`identity.public_attribution` 是可选字段，填写获明确确认、可向接收者展示的原始署名。两者可以不同。新记录和没有此字段的旧记录均可省略该字段，生成声明时只展示已确认的署名。不从许可人名称、身份说明、Git 身份或 AI 使用记录推断公开署名。
+
+再次提交同一许可人的 `identity` 时，省略 `public_attribution` 会保留已有署名及其原确认依据。经确认可传入新署名，或用 JSON 值 `null` 清除本项目的这项记录。更换许可人时，按新许可人确认的值填写，省略时不沿用原记录。第三方声明和署名仍按来源随材料保留。
+
+示例中的占位值按实际回答替换。资产 origin 可为 human、ai、mixed、third_party、unknown；disposition 可为 selected、preserve、exclude、pending。unknown 不能直接确认 selected。混合文件可以在 selected 项的 `public_notice` 中列明选入的段落、应保留的来源署名及例外。生成的 `PROJECT-RIGHTS.md` 按文件展示这段公开说明。preserve 需要 `license_files` 指向扫描范围内的原声明，可附 `public_notice`。现有许可证或署名文件改授需要明确 `replace_existing_license: true`，不能从普通扫描推定。身份、交付和来源事实按实际情况提供，不要求把每个字段都一次补齐。
 
 `public_ai_statement`仅用于已经确认可以公开的摘要；内部basis不进入公开材料。`defer: ["identity", "delivery", "adoption"]`表示未知或暂缓，没有授权效果。采用引用与scan快照必须匹配。正式版可使用accept_draft=false；草案需真实接受其草案状态。
 

@@ -108,6 +108,7 @@ class YunXiaWorkflow(unittest.TestCase):
         chosen = self.cli('select', '--agreement', ref['agreement_id'], '--version', ref['version'])
         self.assertEqual(chosen.returncode, 0, chosen.stdout)
         payload = self.facts()
+        payload['identity']['public_attribution'] = '夏Xià'
         payload['adoption'] = {'authorized': True, 'accept_draft': True, 'date': '2026-10-24', 'snapshot_id': scan['snapshot_id'], 'agreement': ref}
         p = Path(self.temp.name) / 'answers.json'
         p.write_bytes(yx.encoded(payload))
@@ -118,7 +119,97 @@ class YunXiaWorkflow(unittest.TestCase):
         result = self.cli('verify')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.root / 'LICENSE.txt').read_bytes(), yx.license_bytes(self.ref))
+        rights = (self.root / 'PROJECT-RIGHTS.md').read_text().splitlines()
+        self.assertIn('- 许可人：Sample author', rights)
+        self.assertIn('- 公开署名：夏Xià', rights)
         self.assertEqual(json.loads(result.stdout)['legal_assessment'], 'not_performed')
+
+    def test_public_attribution_is_optional_and_bound_to_the_named_licensor(self):
+        self.adopt()
+        self.assertNotIn('公开署名：', (self.root / 'PROJECT-RIGHTS.md').read_text())
+        facts = self.facts()
+        identity = facts['identity']
+        # Keep the explicitly supplied spacing, combining accent and Markdown punctuation.
+        byline = 'Xia\u0300  [*A_B*] & <friends>'
+        identity['public_attribution'] = byline
+        self.answer(facts)
+        self.generate()
+        draft = (self.root / '.yunxia/draft/PROJECT-RIGHTS.md').read_text()
+        line = next(line for line in draft.splitlines() if line.startswith('- 公开署名：'))
+        self.assertNotIn('[*', line)
+        self.assertTrue(line.startswith('- 公开署名：<pre>') and line.endswith('</pre>'))
+        self.assertEqual(html.unescape(line.removeprefix('- 公开署名：<pre>').removesuffix('</pre>')), byline)
+
+        del identity['public_attribution']
+        self.answer(facts)
+        self.assertEqual(yx.load_state(self.root)['profile']['identity']['public_attribution'], byline)
+        self.assert_error('ADOPTION_NOT_CONFIRMED', self.generate, 'adopt')
+        identity['licensor'] = 'Another licensor'
+        self.answer(facts)
+        self.assertNotIn('public_attribution', yx.load_state(self.root)['profile']['identity'])
+        identity['public_attribution'] = 'Another credit'
+        self.answer(facts)
+        identity['public_attribution'] = None
+        self.answer(facts)
+        self.assertNotIn('public_attribution', yx.load_state(self.root)['profile']['identity'])
+
+    def test_invalid_public_attribution_does_not_change_confirmed_identity(self):
+        self.adopt()
+        previous = (self.root / yx.STATE).read_bytes()
+        facts = self.facts()
+        for invalid in ('  ', [], False):
+            with self.subTest(invalid=invalid):
+                facts['identity']['public_attribution'] = invalid
+                self.assert_error('ANSWER_FORMAT', self.answer, facts)
+                self.assertEqual((self.root / yx.STATE).read_bytes(), previous)
+
+    def test_retained_public_attribution_keeps_its_own_confirmation(self):
+        self.scan()
+        identity = dict(self.facts()['identity'], public_attribution='夏Xià')
+        first = {'confirmed_by': 'One', 'basis': 'Confirmed this credit'}
+        second = {'confirmed_by': 'Two', 'basis': 'Confirmed the organization role'}
+        answer_file = Path(self.temp.name) / 'answers.json'
+        def record(proof):
+            answer_file.write_bytes(yx.encoded(dict(proof, identity=identity)))
+            result = self.cli('answer', '--input', str(answer_file))
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return yx.load_state(self.root)
+
+        initial = record(first)
+        self.assertEqual(initial['profile']['identity_confirmation'], first)
+        del identity['public_attribution']
+        for role in (identity['role'], 'editor'):
+            identity['role'] = role
+            current = record(second)
+            self.assertEqual(current['profile']['identity']['public_attribution'], '夏Xià')
+            self.assertEqual(current['profile']['identity_confirmation'],
+                             dict(second, public_attribution=first))
+
+        # The same name explicitly reconfirmed by a new source replaces the
+        # credit evidence, even when the identity values have not changed.
+        identity['public_attribution'] = '夏Xià'
+        third = {'confirmed_by': 'Three', 'basis': 'Confirmed the name and the role'}
+        renewed = record(third)
+        self.assertEqual(renewed['profile']['identity_confirmation'], third)
+        archived = [e for e in renewed['history'] if e.get('field') == 'identity']
+        self.assertEqual(archived[-1]['confirmation'], dict(second, public_attribution=first))
+
+        identity['public_attribution'] = None
+        cleared = record(second)
+        self.assertNotIn('public_attribution', cleared['profile']['identity'])
+        self.assertEqual(cleared['profile']['identity_confirmation'], second)
+        identity['public_attribution'] = 'Different credit'
+        record(first)
+        del identity['public_attribution']
+        record(second)
+        identity['licensor'] = 'New licensor'
+        replaced = record(second)
+        self.assertNotIn('public_attribution', replaced['profile']['identity'])
+        self.assertEqual(replaced['profile']['identity_confirmation'], second)
+        for state, proof in ((current, {'basis': 'Missing confirmer'}), (replaced, first)):
+            damaged = copy.deepcopy(state)
+            damaged['profile']['identity_confirmation']['public_attribution'] = proof
+            self.assert_error('INVALID_STATE', yx.validate_state, damaged)
 
     def test_adoption_requires_explicit_scope_snapshot_and_draft_acceptance(self):
         self.scan()
@@ -187,18 +278,55 @@ class YunXiaWorkflow(unittest.TestCase):
 
     def test_existing_license_and_notices_are_preserved(self):
         original = 'Existing upstream license\n'
+        notice = 'Credit [*Crew*](https://example.invalid) / **Designers** & <editors>'
         self.write('LICENSE', original)
         scan = self.scan()
         payload = self.facts()
         payload['assets'].append({'paths': ['LICENSE'], 'disposition': 'preserve', 'origin': 'third_party',
                                   'basis': 'existing notice', 'license_files': ['LICENSE'],
-                                  'public_notice': 'Original notice retained.'})
+                                  'public_notice': notice})
         payload['adoption'] = {'authorized': True, 'accept_draft': True, 'date': '2026-10-24', 'snapshot_id': scan['snapshot_id']}
         self.answer(payload)
         self.generate('adopt')
         self.assertEqual((self.root / 'LICENSE').read_text(), original)
         self.assertEqual((self.root / 'LICENSE.yunxia-0.9.3.txt').read_bytes(), yx.license_bytes(self.ref))
-        self.assertTrue((self.root / 'THIRD-PARTY.md').exists())
+        third = (self.root / 'THIRD-PARTY.md').read_text().splitlines()
+        public = next(line.removeprefix('  公开说明：') for line in third if line.startswith('  公开说明：'))
+        self.assertNotIn('[*Crew*]', public)
+        self.assertNotIn('**Designers**', public)
+        self.assertEqual(html.unescape(public), notice)
+
+    def test_legacy_statement_verifies_and_is_archived_unchanged_on_format_update(self):
+        self.write('vendor/NOTICE', 'Upstream attribution: An_External_Author\n')
+        snapshot = self.scan()['snapshot_id']
+        facts = self.facts()
+        facts['assets'].append({'paths': ['vendor/NOTICE'], 'disposition': 'preserve', 'origin': 'third_party',
+                                'basis': 'Original notice', 'license_files': ['vendor/NOTICE']})
+        facts['adoption'] = {'authorized': True, 'accept_draft': True, 'date': '2026-10-24', 'snapshot_id': snapshot}
+        self.answer(facts)
+
+        legacy = '许可主体：Sample author\n身份：author\n\n采用日期：2026-10-24\n'.encode()
+        render_current = yx.render
+        def render_legacy(*args):
+            return {**render_current(*args), 'PROJECT-RIGHTS.md': legacy}
+        with patch.object(yx, 'render', render_legacy):
+            self.generate('adopt')
+        stored = (self.root / yx.STATE).read_bytes()
+        self.assertTrue(yx.verify(self.root)['structure_valid'])
+        self.assertEqual((self.root / yx.STATE).read_bytes(), stored)
+        self.assertEqual((self.root / 'PROJECT-RIGHTS.md').read_bytes(), legacy)
+        preserve = ('LICENSE.txt', 'vendor/NOTICE', 'THIRD-PARTY.md')
+        before = {name: (self.root / name).read_bytes() for name in preserve}
+
+        self.generate('adopt')
+        rights = (self.root / 'PROJECT-RIGHTS.md').read_text()
+        self.assertIn('许可人：Sample author', rights)
+        self.assertNotIn('公开署名：', rights)
+        generation = yx.load_state(self.root)['history'][-1]
+        self.assertEqual(generation['event'], 'superseded_generation')
+        self.assertEqual(base64.b64decode(generation['content_base64']['PROJECT-RIGHTS.md']), legacy)
+        self.assertEqual(before, {name: (self.root / name).read_bytes() for name in preserve})
+        self.assertTrue(yx.verify(self.root)['structure_valid'])
 
     def test_changed_notice_invalidates_linked_assets(self):
         self.write('vendor/lib.py', 'pass\n')
@@ -653,7 +781,8 @@ class YunXiaWorkflow(unittest.TestCase):
     def test_invalid_nested_state_returns_json_not_traceback(self):
         self.adopt()
         original = yx.load_state(self.root)
-        mutations = [(['profile', 'identity'], []), (['answers', 'src/main.py', 'notice_hashes'], []),
+        mutations = [(['profile', 'identity'], []), (['profile', 'identity', 'public_attribution'], []),
+                     (['answers', 'src/main.py', 'notice_hashes'], []),
                      (['generations', 'adopt', 'files'], []), (['adoption'], None)]
         for path, value in mutations:
             with self.subTest(path=path):

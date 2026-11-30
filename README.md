@@ -34,7 +34,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 维护工具与 Skill | 0.9.3 |
+| 维护工具与 Skill | 0.9.4 |
 | 协议仓库默认位置 | `repositories/YunXia-Agreements/`，父仓整体忽略 |
 | 构建协议来源 | [sources.lock.json](sources.lock.json) 固定仓库与完整目录提交 |
 | 当前构建收录 | 《允夏宽松许可证》正式版 [2026.11.29](https://github.com/XiaTian-X/YunXia-Agreements/releases/tag/yunxia-license/v2026.11.29) 及五份历史草案或候选；可采用版本见 `project catalog` |

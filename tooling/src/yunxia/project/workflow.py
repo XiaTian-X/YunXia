@@ -43,6 +43,7 @@ MAX_FILE = 64 * 1024 * 1024
 MAX_TEXT = 2 * 1024 * 1024
 MAX_FILES = 20000
 LEGAL_LIMIT = '仅检查观察、用户确认记录和文件一致性；不认证权属、许可兼容或法律合规。'
+PROFILE_FIELDS = {'identity': {'project_name', 'licensor', 'role'}, 'delivery': {'audience', 'description'}}
 
 
 class WorkflowError(Exception):
@@ -452,10 +453,18 @@ def validate_state(state):
             raise WorkflowError('INVALID_STATE')
         for rel in snap['files']:
             relative(rel)
-    for key, fields in (('identity', {'project_name', 'licensor', 'role'}), ('delivery', {'audience', 'description'})):
-        if key in state['profile']:
-            value = state['profile'][key]
-            if not isinstance(value, dict) or set(value) != fields or not all(nonempty(v) for v in value.values()):
+    for key in PROFILE_FIELDS:
+        if key in state['profile'] and not valid_profile_fields(key, state['profile'][key]):
+            raise WorkflowError('INVALID_STATE')
+    identity = state['profile'].get('identity', {})
+    if 'public_attribution' in identity or 'identity_confirmation' in state['profile']:
+        proof = state['profile'].get('identity_confirmation')
+        if not isinstance(proof, dict) or not all(nonempty(proof.get(k)) for k in ('confirmed_by', 'basis')):
+            raise WorkflowError('INVALID_STATE')
+        if 'public_attribution' in proof:
+            credit = proof['public_attribution']
+            if ('public_attribution' not in identity or not isinstance(credit, dict)
+                    or set(credit) != {'confirmed_by', 'basis'} or not all(nonempty(v) for v in credit.values())):
                 raise WorkflowError('INVALID_STATE')
     if state['profile'].get('public_ai_statement') is not None and not nonempty(state['profile']['public_ai_statement']):
         raise WorkflowError('INVALID_STATE')
@@ -792,7 +801,7 @@ def questions(root):
     deferred = []
     deferred_keys = {'IDENTITY_MISSING': 'identity', 'DELIVERY_MISSING': 'delivery'}
     labels = {'AGREEMENT_NOT_SELECTED': '本次选择哪份协议、确切版本？请先查看catalog并明确选择。',
-              'IDENTITY_MISSING': '项目名称、实际许可主体及其身份是什么？',
+              'IDENTITY_MISSING': '项目名称、许可人及其身份是什么？如有指定的公开署名，请按原写法提供。',
               'DELIVERY_MISSING': '这次向谁交付哪些形式的内容？',
               'ASSET_FACTS_MISSING_OR_STALE': '这些文件的来源及拟用许可范围是什么？可分别保留原许可、排除或保持待核。',
               'UPSTREAM_NOTICE_CHANGED': '上游声明已变化；原范围确认是否仍适用？',
@@ -828,6 +837,13 @@ def nonempty(value):
     return isinstance(value, str) and bool(value.strip())
 
 
+def valid_profile_fields(key, value):
+    required = PROFILE_FIELDS[key]
+    allowed = required | {'public_attribution'} if key == 'identity' else required
+    return (isinstance(value, dict) and required <= value.keys() <= allowed
+            and all(nonempty(v) for v in value.values()))
+
+
 def answer(root, payload):
     state, before = load_state_with_bytes(root)
     require_snapshot(root, state)
@@ -841,16 +857,31 @@ def answer(root, payload):
         raise WorkflowError('ANSWER_FORMAT')
     for key in defer:
         state.setdefault('deferred', {})[key] = confirmation
-    for key, fields in (('identity', {'project_name', 'licensor', 'role'}), ('delivery', {'audience', 'description'})):
+    for key in PROFILE_FIELDS:
         if key in payload:
             obj = payload[key]
-            if not isinstance(obj, dict) or set(obj) != fields or not all(nonempty(v) for v in obj.values()):
+            previous = state['profile'].get(key, {})
+            previous_proof = state['profile'].get(key + '_confirmation')
+            field_proof = confirmation
+            if key == 'identity' and isinstance(obj, dict):
+                obj = obj.copy()
+                if ('public_attribution' not in obj and 'public_attribution' in previous
+                        and obj.get('licensor') == previous.get('licensor')):
+                    obj['public_attribution'] = previous['public_attribution']
+                    # Omission carries forward the credit and its original evidence.
+                    credit_proof = previous_proof.get('public_attribution', previous_proof)
+                    if credit_proof != confirmation:
+                        field_proof = dict(confirmation, public_attribution=credit_proof)
+                if obj.get('public_attribution') is None:
+                    obj.pop('public_attribution', None)
+            if not valid_profile_fields(key, obj):
                 raise WorkflowError('ANSWER_FORMAT')
-            if key in state['profile'] and state['profile'][key] != obj:
-                state['history'].append({'event': 'superseded_profile', 'field': key, 'value': state['profile'][key],
-                                         'confirmation': state['profile'].get(key + '_confirmation'), 'at': now()})
+            credit_evidence_changed = key == 'identity' and 'public_attribution' in previous and previous_proof != field_proof
+            if key in state['profile'] and (previous != obj or credit_evidence_changed):
+                state['history'].append({'event': 'superseded_profile', 'field': key, 'value': previous,
+                                         'confirmation': previous_proof, 'at': now()})
             state['profile'][key] = obj
-            state['profile'][key + '_confirmation'] = confirmation
+            state['profile'][key + '_confirmation'] = field_proof
             state.get('deferred', {}).pop(key, None)
     if 'public_ai_statement' in payload:
         text = payload['public_ai_statement']
