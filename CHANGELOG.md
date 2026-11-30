@@ -1,5 +1,9 @@
 # 变更记录
 
+## 0.9.5 · 2026-11-30
+
+- 采用项目时可预览、更新 README 的许可入口。已有章节原位维护，正式摘要指向采用单元实际生成的全文和范围声明。[README 许可入口与摘要](skills/yunxia/references/workflow.md#readme-license)
+
 ## 0.9.4 · 2026-11-30
 
 - 项目范围声明分别记录许可人和经确认的公开署名。旧项目记录可继续核验，手工声明与生成字段的写法见[官方声明格式规范](docs/maintenance.md#notice-format)。

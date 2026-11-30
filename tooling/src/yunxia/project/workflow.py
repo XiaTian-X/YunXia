@@ -4,15 +4,18 @@ import argparse
 import base64
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
+from difflib import unified_diff
 import fnmatch
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import posixpath
 import re
 import stat
 import sys
 import tomllib
+from urllib.parse import quote
 import zipfile
 
 from ..catalog import Catalog, reference, validate_reference, default_root
@@ -1149,6 +1152,10 @@ def artifact_files(artifact, prefix='', *, scanned_sizes=None):
 def verify(root, mode='adopt', artifact=None, prefix=''):
     state = load_state(root)
     require_snapshot(root, state)
+    return _verify_recorded_generation(root, state, mode, artifact, prefix)
+
+
+def _verify_recorded_generation(root, state, mode, artifact=None, prefix=''):
     agreement = selected(state, 'verify')
     generation = state['generations'].get(mode)
     if generation is None:
@@ -1207,6 +1214,106 @@ def verify(root, mode='adopt', artifact=None, prefix=''):
             'artifact_checked': artifact is not None, 'legal_assessment': 'not_performed', 'limit': LEGAL_LIMIT,
             'adapter': generation['adapter'],
             'adapter_update_available': generation['adapter'] != adapter_binding()}
+
+
+def _readme_refresh_pending(root, state, path, content):
+    snapshot = state['snapshot']
+    if snapshot is None:
+        raise WorkflowError('SCAN_REQUIRED')
+    observed = scan_tree(root, state)
+    if observed == snapshot:
+        return False
+    if path in snapshot['files'] and observed['files'].get(path, {}).get('sha256') == digest(content):
+        # Allow only a byte-for-byte no-op while this one input awaits its normal rescan.
+        observed['files'][path] = snapshot['files'][path]
+        if observed == snapshot:
+            return True
+    raise WorkflowError('SCAN_STALE')
+
+
+def readme_notice(root, mode, language, scope_text, path='README.md', heading=None, after=None, write=False):
+    """Plan an edit to the project's README. It remains an ordinary input to the scope snapshot."""
+    from ..adapters.scope_license import literal_text
+    from .readme import SUMMARY_LEADS, update_readme
+
+    validate_scope([path])
+    readme = PurePosixPath(path)
+    if (not re.fullmatch(r'README(?:[._-][\w-]+)*\.md', readme.name, re.IGNORECASE)
+            or yunxia_private_path(path) or any(secret_name(part) for part in readme.parts)):
+        raise WorkflowError('README_PATH_INVALID', [path])
+    for value in (scope_text, heading, after):
+        if value is not None and (not nonempty(value) or len(value.splitlines()) != 1 or '\n' in value or '\r' in value):
+            raise WorkflowError('README_INPUT_INVALID')
+    if not nonempty(scope_text) or language not in ('zh', 'en') or mode not in ('draft', 'adopt'):
+        raise WorkflowError('README_INPUT_INVALID')
+    before, permissions = current_image(root, path)
+    if before is None:
+        raise WorkflowError('README_MISSING', [path])
+    if len(before) > MAX_TEXT:
+        raise WorkflowError('FILE_TOO_LARGE', [path])
+    try:
+        text = before.decode('utf-8')
+    except UnicodeDecodeError:
+        raise WorkflowError('README_ENCODING_UNSUPPORTED', [path]) from None
+
+    state = load_state(root)
+    agreement = selected(state, mode)
+    registered_name = agreement['display_name']
+    chinese, separator, english = registered_name.partition(' / ')
+    if separator and re.search(r'[\u3400-\u9fff]', chinese) and english.isascii() and english.strip():
+        registered_name = chinese if language == 'zh' else english
+    name = literal_text(registered_name)
+    version = agreement['version']
+    scope = literal_text(scope_text.strip())
+    lead = SUMMARY_LEADS[mode][language]
+    links = {}
+    pending = False
+    if mode == 'adopt':
+        pending = _readme_refresh_pending(root, state, path, before)
+        verification = _verify_recorded_generation(root, state, 'adopt')
+        if not verification['structure_valid']:
+            return {**verification, 'error': 'README_ADOPTION_NOT_VERIFIED', 'written': False}
+        files = state['generations']['adopt']['files']
+        license_file = next(p for p in files if p.startswith(OUTPUT_BASE + 'LICENSE'))
+        rights = OUTPUT_BASE + 'PROJECT-RIGHTS.md'
+        for label, target in (('license', license_file), ('rights', rights)):
+            links[label] = quote(posixpath.relpath(target, start=readme.parent.as_posix()))
+        if language == 'zh':
+            summary = f'{lead}《{name}》（`{version}`），适用范围为{scope}。[许可全文]({links["license"]}) · [授权范围]({links["rights"]})'
+        else:
+            summary = f'{lead}{name} (`{version}`) for {scope}. [License text]({links["license"]}) · [License scope]({links["rights"]})'
+    elif language == 'zh':
+        summary = f'{lead}《{name}》（`{version}`），拟授权范围为{scope}。'
+    else:
+        summary = f'{lead}{name} (`{version}`) for {scope}.'
+
+    result = {'path': path, 'mode': mode, 'summary': summary, 'links': links, 'written': False}
+    if mode == 'draft' and 'adopt' in state['generations']:
+        # A prospective change must not replace the unit's existing adoption.
+        return {**result, 'error': 'README_ADOPTION_EXISTS', 'paths': [path], 'structure_valid': False}
+    try:
+        updated = update_readme(text, heading=heading or ('许可与声明' if language == 'zh' else 'License'),
+                                summary=summary, unit=UNIT, after=after, draft=(mode == 'draft'))
+    except ValueError as error:
+        if str(error) not in ('README_MANUAL_REVIEW_REQUIRED', 'README_ADOPTION_EXISTS'):
+            raise
+        if pending:
+            raise WorkflowError('SCAN_STALE', [path]) from None
+        return {**result, 'error': str(error), 'paths': [path], 'structure_valid': False}
+    changed = updated != text
+    if pending and changed:
+        raise WorkflowError('SCAN_STALE', [path])
+    if changed and not write:
+        result['diff'] = '\n'.join(unified_diff(text.splitlines(), updated.splitlines(),
+                                                fromfile=path, tofile=path, lineterm=''))
+    if write and changed:
+        if current_image(root, path) != (before, permissions):
+            raise WorkflowError('CONCURRENT_EDIT', [path])
+        atomic(local(root, path), updated.encode('utf-8'), mode=permissions)
+        result['written'] = True
+        pending = bool(state['snapshot'] and path in state['snapshot']['files'])
+    return {**result, 'changed': changed, 'check_affected_scopes': changed or pending,
+            'scope_refresh_pending': pending}
 
 
 def verify_all(root, artifact=None, prefix=''):
@@ -1288,6 +1395,14 @@ def main(argv=None):
     cmd = sub.add_parser('generate')
     cmd.add_argument('--mode', choices=['draft', 'adopt'], default='draft')
     cmd.add_argument('--write', action='store_true')
+    cmd = sub.add_parser('readme')
+    cmd.add_argument('--mode', choices=['draft', 'adopt'], required=True)
+    cmd.add_argument('--language', choices=['zh', 'en'], required=True)
+    cmd.add_argument('--scope-text', required=True, help='Public one-line scope description in the README language')
+    cmd.add_argument('--path', default='README.md')
+    cmd.add_argument('--heading')
+    cmd.add_argument('--after')
+    cmd.add_argument('--write', action='store_true')
     cmd = sub.add_parser('verify')
     cmd.add_argument('--mode', choices=['draft', 'adopt'], default='adopt')
     cmd.add_argument('--artifact', type=Path)
@@ -1307,7 +1422,7 @@ def main(argv=None):
         root = args.root.resolve(strict=True)
         if not root.is_dir():
             raise WorkflowError('ROOT_NOT_DIRECTORY')
-        mutating = args.command in ('answer', 'recover', 'select', 'scope') or (args.command == 'scan' and not args.read_only) or (args.command == 'generate' and args.write)
+        mutating = args.command in ('answer', 'recover', 'select', 'scope') or (args.command == 'scan' and not args.read_only) or (args.command in ('generate', 'readme') and args.write)
         def run():
             if args.command == 'scope':
                 return set_scope(root, args.path)
@@ -1323,6 +1438,9 @@ def main(argv=None):
                 return answer(root, read_json(args.input))
             if args.command == 'generate':
                 return generate(root, args.mode, args.write)
+            if args.command == 'readme':
+                return readme_notice(root, args.mode, args.language, args.scope_text, args.path,
+                                     args.heading, args.after, args.write)
             if args.command == 'verify':
                 return verify(root, args.mode, args.artifact, args.prefix)
             if args.command == 'verify-all':
