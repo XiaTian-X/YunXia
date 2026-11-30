@@ -27,14 +27,14 @@
 | --- | --- |
 | 阅读协议正文、设计和历史草案 | [协议仓库首页](https://github.com/XiaTian-X/YunXia-Agreements#当前协议) |
 | 让 Agent 立项、修改、审阅或发布协议 | [协议维护流程](docs/maintenance.md)，先核对目标仓库的固定工具链 |
-| 为具体项目采用指定协议 | 构建并安装 [yunxia Skill](skills/yunxia/SKILL.md)，按 [项目工作流](skills/yunxia/references/workflow.md) 处理 |
+| 为具体项目采用指定协议 | [构建并安装 yunxia Skill](docs/development.md#安装与恢复) · [项目采用工作流](skills/yunxia/references/workflow.md) |
 | 开发工具或新增适配支持 | [开发指南](docs/development.md) |
 
 ## 当前状态
 
 | 项目 | 状态 |
 | --- | --- |
-| 维护工具与 Skill | 0.9.5 |
+| 维护工具与 Skill | `0.9.5` |
 | 协议仓库默认位置 | `repositories/YunXia-Agreements/`，父仓整体忽略 |
 | 构建协议来源 | [sources.lock.json](sources.lock.json) 固定仓库与完整目录提交 |
 | 当前构建收录 | 《允夏宽松许可证》正式版 [2026.11.29](https://github.com/XiaTian-X/YunXia-Agreements/releases/tag/yunxia-license/v2026.11.29) 及五份历史草案或候选；可采用版本见 `project catalog` |
@@ -46,9 +46,15 @@
 
 ## 仓库许可与声明
 
-夏Xià于 2026 年 11 月 30 日以个人身份，将本仓有权授权的原创工具代码、适配器、Skill 指令、文档、测试及配置按《允夏宽松许可证》`2026.11.29` 提供，公开署名为夏Xià。交付需要依赖本许可的材料时，按第 5 节提供适用的权利声明、署名、许可证名称、确切版本和全文。根目录的许可全文及随附声明可随所选材料原样复制、转交。[许可证全文](LICENSE.md) · [逐文件授权范围](PROJECT-RIGHTS.md) · [第三方与保留声明](THIRD-PARTY.md)
+本仓的工具代码、适配器、Skill 指令、文档、测试和配置中，夏Xià有权授权的原创部分已采用《允夏宽松许可证》正式版 `2026.11.29`。[许可证全文](LICENSE.md) · [逐文件授权范围](PROJECT-RIGHTS.md)
 
-项目由夏Xià提出想法，使用 OpenAI 的 AI 工具实现。独立协议仓的内容、历史材料、外部依赖及品牌标识各有其权利依据。夏Xià有权处分的目录材料可以随官方离线 Skill 包原样复制、分发，并保留原有声明与例外。[AI 使用说明](AI-USAGE.md) · [来源与例外](docs/project-rights.md) · [离线 Skill 的随包声明](skills/yunxia/NOTICES.md)
+| 许可人 | 公开署名 | 采用日期 |
+| --- | --- | --- |
+| 夏Xià（个人） | 夏Xià | `2026-11-30` |
+
+- **源码交付**　交付需要依赖本许可的材料时，按第 5 节提供适用的权利声明、署名、许可证名称、确切版本和全文。根目录的许可全文及随附声明可随所选材料原样复制、转交。[第三方与保留声明](THIRD-PARTY.md)
+- **制作与来源**　项目由夏Xià提出想法，使用 OpenAI 的 AI 工具实现。独立协议仓的内容、历史材料、外部依赖及品牌标识各有其权利依据。[AI 使用说明](AI-USAGE.md) · [来源与例外](docs/project-rights.md)
+- **离线 Skill**　夏Xià有权处分的目录材料可以随官方离线 Skill 包原样复制、分发，并保留原有声明与例外。[离线 Skill 的随包声明](skills/yunxia/NOTICES.md)
 
 ## 项目能力
 
@@ -74,21 +80,20 @@ Agent 可以从初步目标开始梳理立项、比较已有协议、起草条�
 
 ## 快速开始
 
-在工具仓库根目录执行：
+在工具仓库根目录准备 Python 环境、获取固定来源并运行检查。
 
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r tooling/requirements-dev.txt
-make test
 
-# 显式取得协议仓库并核验 sources.lock 中的固定提交
+# 获取并核验 sources.lock.json 中的固定提交
 python3 -B tooling/yunxia.py source fetch --id YunXia-Agreements
 make check
 ```
 
 协议仓库使用独立 `.git` 和远端，不是 submodule。父仓只提交来源锁，不提交 `repositories/` 的任何文件或 gitlink。该目录是协议工作区，不是可以自动删除的缓存。
 
-查看当前工具将打包的固定目录：
+如需查看此构建收录的协议和版本，可运行以下命令。
 
 ```bash
 python3 -B tooling/yunxia.py project catalog
@@ -98,18 +103,17 @@ python3 -B tooling/yunxia.py project catalog
 
 维护协议前，按 [固定工具链准备](docs/development.md#toolchain) 取得目标协议仓库指定的工具提交，再读取该提交的维护指南。工具开发时运行当前源码进行测试，不等于目标协议仓库已经升级了工具链。
 
-构建并更新本机 Skill：
+以下命令会构建并安装本机 Skill。
 
 ```bash
-make build
 make skill-install
 ```
 
 构建包位于 `dist/skills/yunxia/`。`skills/yunxia/` 是指令源码，安装使用构建产物。安装切换只暂存当前事务需要的旧目录，成功后清理；不再创建长期安装备份或全仓副本，失败时保留恢复现场。
 
-安装后，可以向 Agent 提出：
+安装后，可在目标项目的会话中指定许可版本和拟授权范围。
 
-> 用 yunxia 检查这个项目，为指定范围采用允夏许可证的确切草案版本，缺少的事实再问我。
+> 使用 `$yunxia` 检查当前项目。我想为有权授权的原创部分采用《允夏宽松许可证》正式版 `2026.11.29`。先列出适用范围、应保留的已有许可和需要我确认的事项。
 
 选择协议、生成草稿和确认采用分别记录。协议维护按 [完整流程](docs/maintenance.md) 进行，不由项目采用 Skill 创建或发布协议。
 
