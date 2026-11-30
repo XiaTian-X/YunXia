@@ -19,7 +19,7 @@
 | 文件 | 内容 SHA-256 | 范围 |
 |---|---|---|
 | .gitattributes | 700112d3412a619aef494243127d6f7e609b4d990bc433bb2c1584634e56ee15 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
-| .github/workflows/check.yml | c54ce738755c2f1d21bfb8ecf27e0d987bc4261c6aa2d827f97c8d5271f05648 | 所选协议范围<br>公开说明：仅限原创配置、构建步骤与命令编排。引用的 Actions、Python、Git、GitHub CLI、jsonschema 等工具和依赖的实现依各自条件提供。 |
+| .github/workflows/check.yml | 96e064016488762f3cd6f25879eccc7eb11b6e5ea7ef2580bcfa6f50d4aa54ff | 所选协议范围<br>公开说明：仅限原创配置、构建步骤与命令编排。引用的 Actions、Python、Git、GitHub CLI、jsonschema 等工具和依赖的实现依各自条件提供。 |
 | .gitignore | 361b0f010612bacd66d9645c73d1a635f33890b60a77de7c71ecb853f98f2a1d | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | AGENTS.md | f9e5c365f1102506f0d167c34c624ee98ed2468f2dc2656dd034f0b73283d25f | 所选协议范围<br>公开说明：限夏Xià有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | CHANGELOG.md | 849ad2c3351d2433fd7ed397da15ecc7aa66bcd5e509e1f45ea430bbc9bfce01 | 所选协议范围<br>公开说明：限夏Xià有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
