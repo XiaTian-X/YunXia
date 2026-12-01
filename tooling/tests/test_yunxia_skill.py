@@ -153,6 +153,32 @@ class YunXiaWorkflow(unittest.TestCase):
         self.answer(facts)
         self.assertNotIn('public_attribution', yx.load_state(self.root)['profile']['identity'])
 
+    def test_new_name_spacing_updates_current_statement_and_preserves_prior_credits(self):
+        self.write('vendor/NOTICE', '公开署名：夏Xià\n')
+        snapshot = self.scan()['snapshot_id']
+        facts = self.facts()
+        facts['identity'].update(licensor='夏Xià', public_attribution='夏Xià')
+        facts['assets'].append({'paths': ['vendor/NOTICE'], 'disposition': 'preserve', 'origin': 'third_party',
+                                'basis': 'Existing notice', 'license_files': ['vendor/NOTICE'],
+                                'public_notice': '公开署名：夏Xià'})
+        adoption = {'authorized': True, 'accept_draft': True, 'date': '2026-10-24', 'snapshot_id': snapshot}
+        self.answer(dict(facts, adoption=adoption))
+        self.generate('adopt')
+        previous = (self.root / 'PROJECT-RIGHTS.md').read_bytes()
+        retained = {p: (self.root / p).read_bytes() for p in ('LICENSE.txt', 'vendor/NOTICE', 'THIRD-PARTY.md')}
+
+        identity = dict(facts['identity'], licensor='夏 Xià', public_attribution='夏 Xià')
+        self.answer({'confirmed_by': 'fixture user', 'basis': 'Confirmed new spelling for the same person',
+                     'identity': identity, 'adoption': adoption})
+        self.generate('adopt')
+        lines = (self.root / 'PROJECT-RIGHTS.md').read_text().splitlines()
+        self.assertIn('- 许可人：夏 Xià', lines)
+        self.assertIn('- 公开署名：夏 Xià', lines)
+        self.assertEqual(retained, {p: (self.root / p).read_bytes() for p in retained})
+        archived = yx.load_state(self.root)['history'][-1]['content_base64']['PROJECT-RIGHTS.md']
+        self.assertEqual(base64.b64decode(archived), previous)
+        self.assertTrue(yx.verify(self.root)['structure_valid'])
+
     def test_invalid_public_attribution_does_not_change_confirmed_identity(self):
         self.adopt()
         previous = (self.root / yx.STATE).read_bytes()

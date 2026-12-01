@@ -36,7 +36,7 @@ python3 -B ENGINE project --root /project verify --artifact /delivery/project.zi
 
 `identity.licensor` 填作出本次授权的个人或组织。`identity.public_attribution` 是可选字段，填写获明确确认、可向接收者展示的原始署名。两者可以不同。新记录和没有此字段的旧记录均可省略该字段，生成声明时只展示已确认的署名。不从许可人名称、身份说明、Git 身份或 AI 使用记录推断公开署名。
 
-再次提交同一许可人的 `identity` 时，省略 `public_attribution` 会保留已有署名及其原确认依据。经确认可传入新署名，或用 JSON 值 `null` 清除本项目的这项记录。更换许可人时，按新许可人确认的值填写，省略时不沿用原记录。第三方声明和署名仍按来源随材料保留。
+再次提交同一许可人的 `identity` 时，省略 `public_attribution` 会保留已有署名及其原确认依据。经确认可传入新署名，或用 JSON 值 `null` 清除本项目的这项记录。同一许可人确认同时调整两栏的写法时，在同一份回答中明确填写新的 `licensor` 和 `public_attribution`，保留名字中的空格与重音。更换许可人时，按新许可人确认的值填写，省略时不沿用原记录。固定文书及第三方声明中的署名按来源随材料保留。
 
 示例中的占位值按实际回答替换。资产 origin 可为 human、ai、mixed、third_party、unknown；disposition 可为 selected、preserve、exclude、pending。unknown 不能直接确认 selected。混合文件可以在 selected 项的 `public_notice` 中列明选入的段落、应保留的来源署名及例外。生成的 `PROJECT-RIGHTS.md` 按文件展示这段公开说明。preserve 需要 `license_files` 指向扫描范围内的原声明，可附 `public_notice`。现有许可证或署名文件改授需要明确 `replace_existing_license: true`，不能从普通扫描推定。身份、交付和来源事实按实际情况提供，不要求把每个字段都一次补齐。
 
