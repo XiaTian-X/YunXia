@@ -1,0 +1,22 @@
+{
+  "verified_with": "cargo 1.98.0",
+  "facts": {
+    "packages": {
+      "yx-fixture-app": "0.1.0",
+      "yx-fixture-core": "1.2.0"
+    },
+    "edges": [
+      [
+        "yx-fixture-app",
+        "yx-fixture-core"
+      ]
+    ],
+    "declarations": [
+      [
+        "local-helper",
+        "yx-fixture-core",
+        "normal"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,66 @@
+name: Native dependency evidence
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  select:
+    runs-on: ubuntu-24.04
+    outputs:
+      ecosystems: ${{ steps.changes.outputs.ecosystems }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 -B tooling/ci/ecosystem_matrix.py "$BASE" >> "$GITHUB_OUTPUT"
+
+  compare:
+    needs: select
+    if: needs.select.outputs.ecosystems != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        ecosystem: ${{ fromJSON(needs.select.outputs.ecosystems) }}
+    runs-on: ${{ matrix.ecosystem == 'swift' && 'macos-15' || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - if: matrix.ecosystem == 'node'
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - if: matrix.ecosystem == 'rust'
+        run: rustup toolchain install 1.93.0 --profile minimal
+      - if: matrix.ecosystem == 'android'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - if: matrix.ecosystem == 'android'
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          gradle-version: '8.13'
+      - if: matrix.ecosystem == 'android'
+        name: Prepare Android SDK 35
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Compare native output with offline evidence
+        shell: bash
+        env:
+          ECOSYSTEM: ${{ matrix.ecosystem }}
+        run: |
+          case "$ECOSYSTEM" in
+            android) python -B tooling/ci/verify_android.py ;;
+            swift)   python -B tooling/ci/verify_swift.py ;;
+            rust)    RUSTUP_TOOLCHAIN=1.93.0 python -B tooling/ci/verify_ecosystem.py rust ;;
+            python|node) python -B tooling/ci/verify_ecosystem.py "$ECOSYSTEM" ;;
+            *) exit 2 ;;
+          esac

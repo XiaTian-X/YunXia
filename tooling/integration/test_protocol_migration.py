@@ -97,6 +97,10 @@ class RealProtocolMigration(unittest.TestCase):
         self.assertEqual(files['NOTICES.md'], (ROOT / 'skills/yunxia/NOTICES.md').read_bytes())
         self.assertIn(b'](NOTICES.md)', files['SKILL.md'])
         self.assertIn(b'](LICENSE.md)', files['NOTICES.md'])
+        exporter = 'scripts/export-gradle-dependencies.gradle'
+        self.assertEqual(files[exporter], (ROOT/'skills/yunxia'/exporter).read_bytes())
+        self.assertIn(exporter.encode(), files['NOTICES.md'])
+        self.assertFalse(any(name.startswith(('tooling/ci/', 'tooling/fixtures/')) for name in files))
 
 
 if __name__=='__main__':unittest.main()

@@ -22,25 +22,55 @@
 |---|---|---|
 | .gitattributes | 700112d3412a619aef494243127d6f7e609b4d990bc433bb2c1584634e56ee15 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | .github/workflows/check.yml | 96e064016488762f3cd6f25879eccc7eb11b6e5ea7ef2580bcfa6f50d4aa54ff | 所选协议范围<br>公开说明：仅限原创配置、构建步骤与命令编排。引用的 Actions、Python、Git、GitHub CLI、jsonschema 等工具和依赖的实现依各自条件提供。 |
+| .github/workflows/dependency-ecosystems.yml | 39a97a0e634cae1bd0ef39d457a5a091869ba4c4de8be1ad13b54ce25544beb8 | 所选协议范围<br>公开说明：限工作流的原创配置与命令编排。所调用的 GitHub 和 Gradle Actions 及五个生态的工具实现各依原有条件。 |
 | .gitignore | 361b0f010612bacd66d9645c73d1a635f33890b60a77de7c71ecb853f98f2a1d | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | AGENTS.md | f9e5c365f1102506f0d167c34c624ee98ed2468f2dc2656dd034f0b73283d25f | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| CHANGELOG.md | b724352fe7ad4025c193cfc14e1b64bfe3066f35494dffd325dbd6d4cfef4ef0 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| Makefile | b2715553c11ced85b79ab8c309945442aa2bb139f87123b7f251f5aef8635f44 | 所选协议范围<br>公开说明：仅限原创配置、构建步骤与命令编排。引用的 Actions、Python、Git、GitHub CLI、jsonschema 等工具和依赖的实现依各自条件提供。 |
-| README.md | f558098fb89a1426adcc5d2857b1876b52a6a5a0058c45d3917e7face0c7543e | 所选协议范围<br>公开说明：仅限本仓原创介绍、编排和维护说明。外链品牌 Logo、字体、商标及引用的外部材料依原有条件使用。 |
+| CHANGELOG.md | adccf32269f508c957ec5347d3dea43f887327c1e14c1459843fa017d3e4ef36 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| Makefile | 42826e6417a2a6e41c951e2da3b08270ad762b5677824a8de2794d1cf638a8d1 | 所选协议范围<br>公开说明：仅限原创配置、构建步骤与命令编排。引用的 Actions、Python、Git、GitHub CLI、jsonschema 等工具和依赖的实现依各自条件提供。 |
+| README.md | 2647bc992cf4f3c6340a2a01acfd592cd609b500bb90a03583d3038362f42b60 | 所选协议范围<br>公开说明：仅限本仓原创介绍、编排和维护说明。外链品牌 Logo、字体、商标及引用的外部材料依原有条件使用。 |
 | docs/README.md | 2045300d3cff811070d06cf26054c27254481e34efec2934d5790de5f961d3aa | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | docs/architecture.md | 338b1056e725403246a6c3ec6832d70a04fbc207479551765df1cd00dd134f02 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| docs/development.md | aa77b7a3731c145d693c82fdcb7ed714551b47a87e292447c76eede121d4310d | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| docs/development.md | 1c81edcfac65000fbf60dcc3844c609982288b54b3ab9d062e7ddea7f85173f0 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | docs/maintenance.md | 96db22041b70a170876064450328a9f1d0e5742870b01f6701253338fc241300 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| docs/project-rights.md | 14352edaaed6975b91f2d2095c476a662a4c17b6bc4805f677a5a9179b8b092b | 所选协议范围<br>公开说明：本仓原创说明按本许可提供。各项源材料、例外及随官方离线包原样复制分发的授权，按文件内分别载明的范围执行。 |
+| docs/project-rights.md | 8325b124b54ead51d35772bb476afa0efcc36243307b1f90d8aa6fd48316c2cb | 所选协议范围<br>公开说明：本仓原创说明按本许可提供。各项源材料、例外及随官方离线包原样复制分发的授权，按文件内分别载明的范围执行。 |
 | docs/provenance.json | 6a36ba0254cae7705caaf7d6723bb704b40c79707b6891f4069ef0b2b3e903d9 | 排除于本次授权 |
 | skills/yunxia/LICENSE.md | a95408fc50c874839c72333169f33d46806fed71fe6be51add8ba2c39109e47a | 保留原许可 |
-| skills/yunxia/NOTICES.md | b8f083aa4bc53c22b82f3384cb07ef7fa39262f8e8121a564664ac2af0f4f4d9 | 所选协议范围<br>公开说明：本仓原创说明按本许可提供。各项源材料、例外及随官方离线包原样复制分发的授权，按文件内分别载明的范围执行。 |
-| skills/yunxia/SKILL.md | 6ee737539b05408e91184e22a89b8e1da4acc42a4915d663a86d5a94a04b831c | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| skills/yunxia/NOTICES.md | 688662735b6bf5719af48eb8ef09225a4a33511270bad539c2a99cd0ae03ec9c | 所选协议范围<br>公开说明：本仓原创说明按本许可提供。各项源材料、例外及随官方离线包原样复制分发的授权，按文件内分别载明的范围执行。 |
+| skills/yunxia/SKILL.md | bac8cd8b0a9e16ea24336cda2fc58cb6c3a105bf2a261b7158caa35205628625 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | skills/yunxia/agents/openai.yaml | e4e1d26614de4881765d02ce8d318079c38efc8eaf676b77da9bdd6c778fff32 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | skills/yunxia/references/recovery.md | ed54a15027f936f38e674aa44c18ca65e0850fe2c4c11ac7758214259b76685b | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| skills/yunxia/references/workflow.md | bbccffbe4f0c3c244a691f9020e4eb7b75ef03edf19bea89cd59d18a40f6ec13 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| skills/yunxia/references/workflow.md | 6cd4667c00902bba8782c88e7b1f36adfb916a5b09ae76a46d858002db3252be | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| skills/yunxia/scripts/export-gradle-dependencies.gradle | d75e2e5afdeb5bb5251336e141971c3077c028f855ecb9a6f373968c8a100f69 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | sources.lock.json | e3d5c904440a5a0bd17e2200a9b343c3a416688a5a4499dfe3d773e46bc1e318 | 所选协议范围<br>公开说明：限本仓原创的配置及编排。对协议的名称、版本、摘要和来源定位保留其引用含义，所引协议材料依原授权及随包声明提供。 |
-| tooling/integration/test_protocol_migration.py | 3b1217706379038d6deaf405ea0369c1beb5106a7ed82eb0b6e8940aafa6dc1d | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
+| tooling/ci/ecosystem_matrix.py | bb505dd6093d5358c987709cb5aa749d9969aa9b00fe2237f5b22dffea9ddad7 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
+| tooling/ci/verify_android.py | 1c40cc0a9761fa7a96c9ece4ea46ed1327260bd6a951a4f2a0f74addba911a66 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
+| tooling/ci/verify_ecosystem.py | 36cb1c72b81e18705eb32b998fd61a5c009b6794832f972c2f755a62a3ecec31 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
+| tooling/ci/verify_swift.py | e5fc71f8f0ebb6ea18104d94e908da69320ac0072c03a4d0bfaeb051915c2aed | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
+| tooling/fixtures/dependencies/android/app/src/main/AndroidManifest.xml | 5bfa0344032f30e8babe0436fc92b53a07b271afba268f5b057a47e682e96bc6 | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/android/build.gradle | af1763747bee43a67ec74ef1c0f53c3f6c58ea0a00b390d0be24fafd9fbd810e | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/android/locked/gradle.lockfile | 3336d0964838cc7e50e4d113d4b3886cd600ebf7c0a38b661f0d51f518f7203e | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/android/repo/org/example/codec/1.0/codec-1.0.pom | 5ee4d52d95456f9b928683dabbd7c0da0065833e96b4c1f4ab3035696a98960b | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/android/report.json | a0f7b1ab1e752305dd332c0c574eeb173abb720fbe88d32801b37997c9233154 | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/android/settings.gradle | 481e87482d977b151f174638430ed98b211f3791944721ab62f0872c0e2c40c9 | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/node/checks/package.json | f138a08427bc201a6f12e95aa8784f5de31690e29ad5bad9349b479eb60aff36 | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/node/expected.json | 2bde6416e4175b30dadb061806f75ba9204815e6b62e2cc83befbb4c5a85441d | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/node/helper/package.json | 9f8df8c3616097508a54c8ad8addf977757c9de51f81d8d12cb5ab1350247178 | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/node/package-lock.json | 7d30c01bf8e3a392067c280fdf9df65d0f0f5a800bc04adc5121115ced9a8f5e | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/node/package.json | fffd77dc11311c622b05c343e9c3dc731526a2ed6fcb5a31a40d6c8c1e670309 | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/python/expected.json | f87ae2256d170e2cfb7bfa9921b1ba17a1770621c870d1aeb811d4df9907694a | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/python/fixture_backend.py | 846d32bdffb8e3629b7ca7f8eb844904a873c20aeabe834036429e8c9430060e | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/python/pyproject.toml | 30edaad10e04744df09d962a8e86704ca5cc124ada6fd9d2da86367e8ddffb2e | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/python/requirements.txt | 08b6989f1b6cc1ed76c6c6a0f9d4c0bc7101527aec4a51819fb55c07a9dc7e7f | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/rust/Cargo.lock | 14a9822ae41b9895ad635340b220c62792ed0419ea2517093482ab3e7e3f741a | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/rust/Cargo.toml | e06105773d7b084baa0d941fbccbed454360e8cb526596b832792574722d4da7 | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/rust/expected.json | ab57646a0988af674d4c50abbb5e40deebf4c06f9bea76e5516351395ac1ff8f | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/rust/helper/Cargo.toml | f1ff778ad12455d074da315a02a1ed186da2991e426d590cb2da08b8e31d909c | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/rust/helper/src/lib.rs | bbdb342f0ea09169f1308ee7c6059400d87620df91b83a81c026e8111ea1163c | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/rust/src/lib.rs | e69e1b21f3ff6e239d9d98fcf099ebb0065c1fcc6cd3f951985786602f33ff03 | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/swift/v1/Package.resolved | bd0f5aeac24f4acda985e1d0edfae3f9afb4408fb11bb88deb3163c87c04e75e | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/swift/v2/Package.resolved | 4b2a44aaeb3196f1d5dfb0f28d10e28fa65916ea4e48097b7bf1fb213345a399 | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/fixtures/dependencies/swift/v3/Package.resolved | c83d089d6f95adbffa67ee2b69d441bdf8231d02b66a4974800e14f05fa0063d | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
+| tooling/integration/test_protocol_migration.py | 2460fc090031ee6a9ca9defc51b156ee2b8efc4589e2ae97b968a551a0d186ab | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/integration/test_readme_adoption.py | df099f858049825b007fea2b84b8cc4c4529d7fba72ca99babd9cec445ac9499 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/requirements-dev.txt | 4046ca1e3a64f4ea791fb4fb3d8566242086ff1c8e2431e2c349e1052ffc6ba0 | 所选协议范围<br>公开说明：仅限原创配置、构建步骤与命令编排。引用的 Actions、Python、Git、GitHub CLI、jsonschema 等工具和依赖的实现依各自条件提供。 |
 | tooling/schemas/agreement-reference.schema.json | 37c106de023ef73dd9243b0359bcfa9e896eeb0c32033438b727a5694846df8e | 所选协议范围<br>公开说明：限本仓原创的数据契约。所引用的 JSON Schema 元规范及其他外部规范依原有依据使用。 |
@@ -50,7 +80,7 @@
 | tooling/schemas/repository.schema.json | 2971421efa505e3cee49e94369a5461f9520e7bf545a71a7465da8d15a7103f5 | 所选协议范围<br>公开说明：限本仓原创的数据契约。所引用的 JSON Schema 元规范及其他外部规范依原有依据使用。 |
 | tooling/schemas/sources-lock.schema.json | 1a708a94948eab8be6b38283a870807b066cb97c710b8eeb93db37d6ee4db8cb | 所选协议范围<br>公开说明：限本仓原创的数据契约。所引用的 JSON Schema 元规范及其他外部规范依原有依据使用。 |
 | tooling/schemas/toolchain-lock.schema.json | bbf1a643bbbe4c53815e5317d808d1fb889f398cd0c66e30bb3fe5b05a2d03ad | 所选协议范围<br>公开说明：限本仓原创的数据契约。所引用的 JSON Schema 元规范及其他外部规范依原有依据使用。 |
-| tooling/src/yunxia/__init__.py | 06448405273cc2f53e9210248d4e71a216e3cc970efa9ad102527951b0db0fc5 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
+| tooling/src/yunxia/__init__.py | 877ebf3e14879af34a93e422a35bff5468c4ee1f0f0c9d3fe19510a12e8ca5ca | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | tooling/src/yunxia/adapters/__init__.py | 66c7776e8b324684dcbc99265db7ba6c5601ba0b34dc90e1009f9ea93e548b82 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | tooling/src/yunxia/adapters/scope_license.py | 81cdcab95871df3dc56aecc0bdc3fe19c739c69e3c90b63295d25540cf709201 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | tooling/src/yunxia/adapters/support.json | d9c2c115f8482fe7367a7d5f299ea0a344055ea4bff74e9e12359f380c7a3369 | 所选协议范围<br>公开说明：限本仓原创的配置及编排。对协议的名称、版本、摘要和来源定位保留其引用含义，所引协议材料依原授权及随包声明提供。 |
@@ -66,10 +96,13 @@
 | tooling/src/yunxia/lifecycle/__init__.py | c0ea1e6bec617b8d5d09d32a39b8d34cb11d54bccd346aa5c2c6a57d515c70b2 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | tooling/src/yunxia/project/__init__.py | e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | tooling/src/yunxia/project/cargo_dependencies.py | 72d35abe0d0e2cb15fb7b87bd9a2dbd0afe4d3ca32604418870c3a3fd0a3bd8e | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
-| tooling/src/yunxia/project/dependencies.py | f4c390f9e2ff65be0abc58822162bfb1d7d2f71b77c9915a325e2c9b66118997 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
+| tooling/src/yunxia/project/dependencies.py | fd2f56740348ffdf927c7377e8b1a744c35215bf09d940c84703d3fb4f839330 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
+| tooling/src/yunxia/project/gradle_dependencies.py | 4e75f33fc66ecd940af4b2c3b5e0ce1dae3f7f131c44d6940bd8140e467b7dbd | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
+| tooling/src/yunxia/project/gradle_lock.py | 8382cec487bfef45c924b5e01cf7a51048ff4d8295110c7273274b32edf3a22d | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | tooling/src/yunxia/project/readme.py | 38d2625c1c324e5e6c6934bfd70bbdb0ee6c13ef9f3c4917fe49f3937e48d614 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | tooling/src/yunxia/project/sbom_dependencies.py | 0c07af0cb00ee1d30fddd4a8683c3a3a40e321d6f69d2134168c3354d3436774 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
-| tooling/src/yunxia/project/workflow.py | 8050a3038478852a89d545407f4cc9604911cf26e823fa62816542641c9a9905 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
+| tooling/src/yunxia/project/swift_dependencies.py | 6194e7c3e3d5b577a93202ae5803182cca3d2fdd4a3028001d2cab8bd2537251 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
+| tooling/src/yunxia/project/workflow.py | eef42931acac7f0c1ce2363855d83b9495ed80faea98d6ed24da3bea5433bb13 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | tooling/src/yunxia/publication.py | c824857995daccdcee9e16e6c6eeff05327e7b3d76daf93040e00d653bfb939e | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | tooling/src/yunxia/sources.py | db91b48154619419fb4a00bc15b1ec401651876c88965fdf351afb6484169b45 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | tooling/src/yunxia/validation.py | 2bed20395296036c1f33cc8eff33d0ff1465a024ac9ad5254a210cc2391a4e43 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
@@ -81,9 +114,13 @@
 | tooling/tests/test_cargo_dependencies.py | 052450bbc9571fea73c92a8ad7148e26c57daa1e270efd0344e3fb03449ad363 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/tests/test_cli_workspace.py | 4afa65f57ccfa87b2bb427923a9097d57ddc44ca11c1d835a07a4d8c86ff1fff | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/tests/test_common.py | 4739cd4010e276bbf82a17d5af7c3178943358648d117159f89e2c1de23e6553 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
-| tooling/tests/test_dependency_reports.py | 2a504c1c0e031851153fdb4b83b432c31f5425eba468f7a69c0afdef8f22c85e | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
+| tooling/tests/test_dependency_reports.py | c104a500d2413ed5150e009ae7879716eb2d932abeb78a316cf22b8c576ba6d8 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/tests/test_distribution.py | 2a46864d17423cafa0d50629d0a8af440b47941a7b4c6abc31d0ba14b7156c21 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
+| tooling/tests/test_ecosystem_fixtures.py | 7336bf504536d796fd31468e74beebfa61fa667c7777ba8348a0767dc3662702 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
+| tooling/tests/test_ecosystem_routing.py | 5c6a0d4c9322b3779789c07dbcbf8e61d7e8009788559dc58ec635575ef9ff45 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/tests/test_gitstore.py | 699fdb8f3a579b920986f70bbdf2dec88f0e1fae58eee38c826aa174f8867751 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
+| tooling/tests/test_gradle_dependencies.py | d93a3f8ab2814699e3b78352b678bafeb9482d854d924812c1d4fb09e66a9441 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
+| tooling/tests/test_gradle_lock.py | 7eff99f7064f0e743447a470ebc1d4e4997d16e210f21ccadc6cf0fca5f5d5f5 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/tests/test_latest.py | 9a6b98dae1407c8a703d073005c7c9ae4e97ab1f79b7fd7099335de55a58b378 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/tests/test_lifecycle.py | 784838963e2b4a6d72f14ff39b0fc5b0e60ddb587b4e209cf663443b397c9b26 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/tests/test_migration.py | 1372611148d551c684be1fec293e8fd1d285647c1400fd64848664992b9ae5e4 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
@@ -95,6 +132,7 @@
 | tooling/tests/test_sbom_dependencies.py | ce6fc2aabd72e72dd0e2ff857474bcf314ed0e8e09f4c2d1075a6b9583635f56 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/tests/test_sources.py | 2000d0abe03560f85a1ea9f01107dab990aff016dfc4f183b594ccfe61949e96 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/tests/test_state.py | 2d2fbb9d0de32df626ca4e66c9450dfd06a757ae0f1d1a0ca35a5aa47dd07724 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
+| tooling/tests/test_swift_dependencies.py | fd16cee2618872476856c4594a16e9b1d3fd336b87edaa14f4122f2d41210265 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/tests/test_units.py | d354b9c01e8c5849e0e515552db93c8083be9c35b659e33823c85e0a7dcd2990 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/tests/test_validation.py | 200e59babec9f7e950c97815363eda32e462275a5d55871c9af15549b1e6df76 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/tests/test_yunxia_skill.py | 074708e1986ee9a6ec92934e621656a2cc9da2a1dd55718e6891ba8f8be2c849 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |

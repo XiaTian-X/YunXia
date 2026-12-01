@@ -1,0 +1,32 @@
+{
+  "originHash" : "4e1572cb09e29c57cad03f9ff2a0b635f479b424b94c9788b18d3d8f217437f4",
+  "pins" : [
+    {
+      "identity" : "branched",
+      "kind" : "remoteSourceControl",
+      "location" : "https://swift-fixtures.invalid/branched",
+      "state" : {
+        "branch" : "stable",
+        "revision" : "a84d3b48c0353ec1aa5f9a397890c4f4b1f53ae8"
+      }
+    },
+    {
+      "identity" : "pinned",
+      "kind" : "remoteSourceControl",
+      "location" : "https://swift-fixtures.invalid/pinned",
+      "state" : {
+        "revision" : "b143e98a87371e257c3ca985efa3257e63584cfc"
+      }
+    },
+    {
+      "identity" : "tagged",
+      "kind" : "remoteSourceControl",
+      "location" : "https://swift-fixtures.invalid/tagged",
+      "state" : {
+        "revision" : "4784993c4c29a5060256a13207b6aca0f9c092ce",
+        "version" : "1.2.3"
+      }
+    }
+  ],
+  "version" : 3
+}

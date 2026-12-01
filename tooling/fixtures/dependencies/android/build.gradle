@@ -1,0 +1,39 @@
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath 'com.android.tools.build:gradle:8.11.1' }
+}
+configure([project(':shipping'), project(':debugOnly'), project(':community')]) {
+    apply plugin: 'java-library'
+}
+
+project(':shipping') {
+    dependencies {
+        api 'org.example:codec:1.0'
+        constraints { api 'org.example:codec:1.0' }
+        if (project.hasProperty('fixtureLocalJar')) {
+            api files('local-only.jar')
+        }
+    }
+}
+
+project(':app') {
+    apply plugin: 'com.android.application'
+    dependencyLocking { lockAllConfigurations() }
+    android {
+        namespace 'org.example.variant'
+        compileSdk 35
+        defaultConfig { applicationId 'org.example.variant'; minSdk 24; targetSdk 35 }
+        flavorDimensions 'channel'
+        productFlavors {
+            store { dimension 'channel' }
+            community { dimension 'channel' }
+        }
+    }
+    dependencies {
+        releaseImplementation project(':shipping')
+        debugImplementation project(':debugOnly')
+        communityImplementation project(':community')
+    }
+    // A similarly named configuration does not establish an Android variant.
+    configurations.create('imaginaryReleaseRuntimeClasspath')
+}

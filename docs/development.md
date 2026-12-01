@@ -77,10 +77,27 @@ python3 -B tooling/yunxia.py source pin --id YunXia-Agreements --commit FULL_COM
 | 批次 | 实施范围 | 验收重点 |
 | --- | --- | --- |
 | 首批 · 0.9.6 | Cargo 清单、锁、metadata；CycloneDX 与 SPDX JSON 导入 | 工作区成员继承、同名多版本、目标与 feature、报告局部 ID、关系方向、未知许可与缺失关系。原格式 3 项目继续核验，实际文件变化仍会使原快照过期。 |
-| 后续 · 常见锁文件 | npm 新旧布局、pnpm、Yarn、Bun、Deno；Python 的 pylock、uv、Poetry、Pipenv；Go modules、Composer、NuGet、SwiftPM | 每个声称支持的格式版本分别测试。区分工作区、环境条件、目标框架，以及 Go 校验记录和实际选定模块。 |
-| 后续 · 构建工具导出 | Maven、Gradle、Dart、Flutter、Conan 等生态的官方导出，并按需要补充 Bundler 等原生格式 | 核对具体构建配置、运行平台及依赖用途；已有受支持 SBOM 的项目可以直接导入。 |
+| 0.9.7 | Android 主变体运行时图、现代 Gradle 锁、SwiftPM 锁 v1–v3；五生态真实工具对照 | 按模块、渠道和构建类型区分 Android 运行时依赖；按身份、版本、分支与修订核对 Swift pin。 |
+| 后续 · 常见锁文件 | npm 旧布局、pnpm、Yarn、Bun、Deno；Python 的 pylock、uv、Poetry、Pipenv；Go modules、Composer、NuGet | 每个声称支持的格式版本分别测试。区分工作区、环境条件、目标框架，以及 Go 校验记录和实际选定模块。 |
+| 后续 · 构建工具导出 | Maven、Dart、Flutter、Conan 等生态的原生导出，按需要补充其他 Gradle 配置和 Bundler 等格式 | 核对具体构建配置、运行平台及依赖用途；已有受支持 SBOM 的项目可以直接导入。 |
 
 新解析器只读取明确支持的格式，通过一个来源内的标识连接组件，并保留未解析部分的原因。混合项目、外部报告缺失或过大、同一输入重复运行、离线安装包和已有采用的升级核验均需覆盖。扩展分析时沿用旧快照的确认依据，依赖报告的格式版本可独立演进。
+
+<a id="ecosystem-ci"></a>
+
+### 五生态固定样例与真实工具对照
+
+开发机安装 Python 3.11+ 后，从仓库根目录运行 `make deps-test PYTHON=python3` 即可核对五套[固定样例](../tooling/fixtures/dependencies/)。每套样例只使用本仓为测试编写的项目或包。原生对照在临时目录重建依赖，核对已知组件、选定版本及该来源能提供的关系。离线测试和普通 Skill 使用均无需安装以下五套工具。
+
+| 生态 | 有相应工具时的核对命令 | 与原生工具比较的事实 |
+| --- | --- | --- |
+| Rust | `python3 -B tooling/ci/verify_ecosystem.py rust` | Cargo 重新生成锁和 metadata，核对工作区依赖的版本、关系与别名。 |
+| Android | `python3 -B tooling/ci/verify_android.py` | Gradle 8.13、AGP 8.11.1、JDK 17、SDK 35。核对 `storeRelease`、`communityRelease` 和 `storeDebug` 的原生依赖树及发布配置的锁；已缓存插件时可设 `YUNXIA_GRADLE_OFFLINE=1`。 |
+| Python | `python3 -B tooling/ci/verify_ecosystem.py python` | pip 使用临时本地 wheel 源解析普通和可选依赖，将直接声明与安装时引入的传递组件区分。需要支持 `--dry-run --report` 的 pip。 |
+| Node | `python3 -B tooling/ci/verify_ecosystem.py node` | npm 从本地自有包重建 v3 锁，分别以 `npm ls` 核对生产和开发组件。 |
+| Swift | `python3 -B tooling/ci/verify_swift.py` | SwiftPM 6 和 Git 使用临时本地镜像分别生成三种锁格式，对照 tag、分支和修订。[SwiftPM 上游锁文件实现](https://github.com/swiftlang/swift-package-manager/blob/swift-6.1-RELEASE/Sources/PackageGraph/ResolvedPackagesStore.swift) |
+
+[原生对照工作流](../.github/workflows/dependency-ecosystems.yml) 在推送和 PR 时按改动选择任务。例如仅修改 Android 导出器时运行 Android，对共享扫描器或工作流的修改运行全部五项。手动触发也运行全部五项。Swift 在 macOS 上运行，其他生态使用 Linux。原生任务缺少必要工具时报告失败，普通 `make check` 始终包含离线回归。新增支持时，保留最小可复现输入，记录生成方式，用固定预期和独立的原生输出共同检验。
 
 ## 适配与构建
 

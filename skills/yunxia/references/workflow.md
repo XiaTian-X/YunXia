@@ -32,14 +32,27 @@ python3 -B ENGINE project --root /project dependencies --input /reports/cargo.js
 | `Cargo.toml` | 普通、开发、构建及目标平台依赖的声明，含别名、可选项和工作区继承。扫描范围内有相应成员和工作区清单时，可找到继承依据。 |
 | `Cargo.lock` 格式 3、4 | 锁定的 crate、版本、来源类别及能唯一对应的依赖边。同名不同版本或来源分别记录。 |
 | Cargo metadata JSON 格式 1 | 工作区成员、Cargo 给出的解析关系、节点的 feature 和 crate 的许可字段。仅有包清单时，报告提示缺少解析图。 |
+| SwiftPM / Xcode 的 `Package.resolved` v1、v2、v3 | 读取扫描范围内的锁文件，也接受显式导入名为 `Package.resolved` 的文件。按 pin 记录身份、来源种类、版本、分支和修订。锁内未给出的包间依赖关系及许可需另找依据。 |
+| 各模块的 `gradle.lockfile` | 列出锁定的模块版本及其配置名；外部同名锁文件也可通过 `--input` 导入。不同配置可锁定不同版本。判断具体变体的直接依赖和传递关系时，请使用下面的变体报告。 |
+| 允夏 Gradle 变体报告 v1 | 记录模块、实际启用的 AGP 主变体、构建类型、风味和运行时配置。已解析的依赖边、版本约束和未解析项分别输出。 |
 | CycloneDX JSON 1.5、1.6 或 SPDX JSON 2.3 | 为任何生态导入报告中列出的组件、报告对象、许可字段和明确的依赖关系。组件列表、组成关系及依赖关系分别呈现；同名组件保留各自在报告中的身份。 |
 | `package.json`、含 `packages` 的 npm 锁、`pyproject.toml`、简单的 `requirements*.txt` | 沿用既有静态依赖线索，可与 Rust 清单一起查看。其余已识别清单的解析缺口见各来源的 `issues`。 |
 
 Cargo 工作区成员覆盖继承依赖的默认 feature 时，留意报告中的冲突提示，并按该成员的 Rust edition 核对 Cargo 导出。CycloneDX 条目只给出 `provides` 时，可以确认它提供哪些组件，依赖状态仍为未知。SPDX 的前置依赖会统一为“使用者 → 所需组件”，并保留原关系名供回查。
 
+**核对 Android 发布变体。** 在目标项目正常使用的 Gradle 构建环境中，将下面的 `:app` 和 `storeRelease` 替换为此次发布的完整模块路径和实际变体名。`SKILL_DIR` 指向已安装的 `yunxia` 目录，输出路径可在仓库外。导出时会配置该 Gradle 项目并解析该变体的依赖；接收报告的机器只需 Python。
+
+```bash
+./gradlew --no-configuration-cache -I "$SKILL_DIR/scripts/export-gradle-dependencies.gradle" \
+  :app:yunxiaExportAndroidResolution -PyunxiaVariant=storeRelease -PyunxiaOutput=/reports/android.json
+python3 -B ENGINE project --root /project dependencies --input /reports/android.json
+```
+
+导出器为 Android application、library 和 dynamic-feature 模块登记任务，通过 AGP 的 `onVariants` 取得该变体的 `runtimeConfiguration`。本版以 Gradle 8.13 和 AGP 8.11.1 的 application 工程做真实对照。检查报告的 `android.module`、`android.variant`、`android.configuration` 和 `issues`，确认与此次发布一致。遇到本地文件依赖的覆盖提示时，应核对该变体直接或经其他模块引入的 JAR、AAR 等文件。运行时图描述该构建配置的选定组件，最终随 APK 或 AAB 分发的材料仍按实际产物核对。[随包导出脚本](../scripts/export-gradle-dependencies.gradle) · [AGP Component API](https://developer.android.com/reference/tools/gradle-api/8.11/com/android/build/api/variant/Component)
+
 已有锁文件的 Rust 工程可以在相应工作区用 Cargo 导出 JSON，如 `cargo metadata --format-version 1 --locked`。依赖缓存齐备时可加 `--offline`。若实际构建指定平台或 feature，按实际选项导出；导入单份 metadata 时，可用 `--cargo-target` 和 `--cargo-features` 记下当时的选择。这两项是维护者提供的说明。Skill 在导入时不会重新运行 Cargo。[Cargo 官方文档](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html)
 
-`report_version` 标识报告结构。每份已读来源有 `path`、`sha256`、`components`、`relationships` 和 `issues`。外部报告用文件名、输入序号及摘要标识，各份报告的组件编号只在本来源内有效。请检查每份来源的缺口，即使命令执行成功；普通扫描还会在顶层 `coverage_issues` 列出项目清单的缺口。Cargo 静态文件及导入的 JSON 单份最多 16 MiB，一次最多分析 64 MiB 此类输入。
+`report_version` 标识报告结构。每份已读来源有 `path`、`sha256`、`components`、`relationships` 和 `issues`。外部报告用文件名、输入序号及摘要标识，各份报告的组件编号只在本来源内有效。请检查每份来源的缺口，即使命令执行成功；普通扫描还会在顶层 `coverage_issues` 列出项目清单的缺口。Cargo 静态文件、Swift 和 Gradle 锁文件及导入的 JSON 单份最多 16 MiB，一次最多分析 64 MiB 此类输入。
 
 采用快照记录实际项目文件的字节。单独导入项目外的报告只返回分析结果。报告本身的 SHA-256 标识所读文件，核对某个安装包时还应确认报告对应的构建和产物。根据实际分发的组件检查许可原件及声明位置，再通过 `answer` 记录应保留的材料和公开说明。分析结果不会自行写入 `THIRD-PARTY.md`。
 

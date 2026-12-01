@@ -1,0 +1,56 @@
+{
+  "format": "yunxia-gradle-resolution",
+  "formatVersion": 1,
+  "gradleVersion": "8.13",
+  "androidPluginVersion": "8.11.1",
+  "module": ":app",
+  "variant": "storeRelease",
+  "buildType": "release",
+  "productFlavors": [
+    {
+      "dimension": "channel",
+      "value": "store"
+    }
+  ],
+  "configuration": "storeReleaseRuntimeClasspath",
+  "root": "n0",
+  "components": [
+    {
+      "id": "n0",
+      "kind": "project",
+      "name": "app",
+      "project": ":app"
+    },
+    {
+      "id": "n1",
+      "kind": "project",
+      "name": "shipping",
+      "project": ":shipping"
+    },
+    {
+      "id": "n2",
+      "kind": "module",
+      "group": "org.example",
+      "name": "codec",
+      "version": "1.0"
+    }
+  ],
+  "edges": [
+    {
+      "from": "n0",
+      "to": "n1",
+      "kind": "depends_on"
+    },
+    {
+      "from": "n1",
+      "to": "n2",
+      "kind": "depends_on"
+    },
+    {
+      "from": "n1",
+      "to": "n2",
+      "kind": "constraint"
+    }
+  ],
+  "issues": []
+}

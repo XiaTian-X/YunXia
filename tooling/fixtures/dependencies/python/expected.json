@@ -1,0 +1,15 @@
+{
+  "verified_with": "pip 26.2.1 (Python 3.14.7)",
+  "facts": {
+    "project_requirements": [
+      "yx-fixture-check==2.0.0",
+      "yx-fixture-core==1.2.0"
+    ],
+    "requirements_txt": [
+      "yx-fixture-core==1.2.0"
+    ]
+  },
+  "pip_transitive": [
+    "yx-fixture-leaf==0.3.0"
+  ]
+}

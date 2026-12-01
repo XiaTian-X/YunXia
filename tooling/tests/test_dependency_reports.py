@@ -36,6 +36,18 @@ class DependencyReports(unittest.TestCase):
         with self.assertRaisesRegex(workflow.WorkflowError, 'CONCURRENT_EDIT'):
             self.report()
 
+    def test_scan_hints_keep_the_identity_of_same_named_gradle_and_swift_packages(self):
+        (self.project / 'gradle.lockfile').write_text(
+            'org.one:core:1=releaseRuntimeClasspath\norg.two:core:1=releaseRuntimeClasspath\nempty=\n')
+        (self.project / 'Package.resolved').write_text(json.dumps({'version': 1, 'object': {'pins': [
+            {'package': 'Core', 'repositoryURL': f'https://example.invalid/{identity}.git',
+             'state': {'version': '1.0.0', 'revision': 'a' * 40}} for identity in ('first', 'second')]}}))
+        hints = workflow.scan(self.project, persist=False)['dependency_hints']
+        self.assertEqual([(h['group'], h['name']) for h in hints if h['manifest'] == 'gradle.lockfile'],
+                         [('org.one', 'core'), ('org.two', 'core')])
+        self.assertEqual([(h['identity'], h['name']) for h in hints if h['manifest'] == 'Package.resolved'],
+                         [('first', 'Core'), ('second', 'Core')])
+
     def test_project_input_that_grows_over_budget_or_disappears_invalidates_the_scan(self):
         self.manifest.write_bytes(b' ' * 300)
         with patch.object(dependencies, 'MAX_INPUT_BYTES', 200):

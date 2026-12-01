@@ -1,0 +1,12 @@
+[build-system]
+requires = []
+build-backend = "fixture_backend"
+backend-path = ["."]
+
+[project]
+name = "yx-fixture-app"
+version = "0.1.0"
+dependencies = ["yx-fixture-core==1.2.0"]
+
+[project.optional-dependencies]
+qa = ["yx-fixture-check==2.0.0"]

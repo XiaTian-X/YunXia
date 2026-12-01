@@ -1,0 +1,132 @@
+// Run in the Android project's existing build. The selected AGP runtime configuration
+// provides one graph. File locations, repository URLs and failure messages stay local.
+import groovy.json.JsonOutput
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.AtomicMoveNotSupportedException
+import org.gradle.api.Action
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.component.ModuleComponentSelector
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.attributes.Category
+import org.gradle.api.attributes.Usage
+import org.gradle.api.artifacts.FileCollectionDependency
+
+gradle.beforeProject { project ->
+    ['com.android.application', 'com.android.library', 'com.android.dynamic-feature'].each { pluginId ->
+        project.pluginManager.withPlugin(pluginId) {
+            def components = project.extensions.getByName('androidComponents')
+            String wanted = project.providers.gradleProperty('yunxiaVariant').orNull
+            def output = project.providers.gradleProperty('yunxiaOutput')
+            if (!wanted || !output.present) return
+            def selected = null
+            components.onVariants(components.selector().all(), { variant ->
+                if (variant.name == wanted) {
+                    selected = [name: variant.name, buildType: variant.buildType,
+                        flavors: variant.productFlavors.collect { [dimension: it.first, value: it.second] },
+                        configuration: variant.runtimeConfiguration]
+                }
+            } as Action)
+            project.tasks.register('yunxiaExportAndroidResolution') {
+                group = 'reporting'
+                description = 'Write the dependency graph of the specified Android main variant.'
+                doLast { task ->
+                    def exporters = gradle.startParameter.taskNames.findAll {
+                        it.tokenize(':').last() == task.name
+                    }
+                    if (exporters != [task.path]) {
+                        throw new GradleException("Select one fully qualified export task, such as ${task.path}")
+                    }
+                    if (selected == null) throw new GradleException("Unknown Android main variant: ${wanted}")
+                    def configuration = selected.configuration
+                    def result = configuration.incoming.resolutionResult
+                    def nodes = []
+                    def edges = []
+                    def gaps = [] as Set
+                    def queue = new ArrayDeque()
+                    def ids = [:]
+                    // Multiple variants of one component can have different outgoing edges.
+                    def visit = { component, variant ->
+                        def key = [component.id, variant]
+                        if (!ids.containsKey(key)) {
+                            String ref = "n${ids.size()}"
+                            ids[key] = ref
+                            def node = [id: ref]
+                            def id = component.id
+                            if (id instanceof ProjectComponentIdentifier) {
+                                node += [kind: 'project', name: id.projectName, project: id.buildTreePath]
+                            } else if (id instanceof ModuleComponentIdentifier) {
+                                node += [kind: 'module', group: id.group, name: id.module, version: id.version]
+                            } else {
+                                node.kind = 'unknown'
+                                gaps << 'unknown_component'
+                            }
+                            // Include well-known Gradle attributes; custom attribute values may contain paths.
+                            def attrs = variant.attributes
+                            def usage = attrs.getAttribute(Usage.USAGE_ATTRIBUTE)
+                            if (usage != null) node.usage = usage.name
+                            def category = attrs.getAttribute(Category.CATEGORY_ATTRIBUTE)
+                            if (category != null) node.category = category.name
+                            nodes << node
+                            queue.addLast([component, variant, ref])
+                        }
+                        ids[key]
+                    }
+                    def rootComponent = result.rootComponent.get()
+                    def root = visit(rootComponent, result.rootVariant.get())
+                    while (!queue.isEmpty()) {
+                        def (component, variant, from) = queue.removeFirst()
+                        component.getDependenciesForVariant(variant).each { dep ->
+                            if (dep instanceof ResolvedDependencyResult) {
+                                edges << [from: from, to: visit(dep.selected, dep.resolvedVariant),
+                                    kind: dep.constraint ? 'constraint' : 'depends_on']
+                            } else {
+                                gaps << 'unresolved_dependency'
+                                def missing = [from: from, kind: 'unresolved']
+                                if (dep.requested instanceof ModuleComponentSelector) {
+                                    missing.requested = [group: dep.requested.group, name: dep.requested.module,
+                                        version: dep.requested.version]
+                                }
+                                edges << missing
+                            }
+                        }
+                    }
+                    // Gradle's graph omits file dependencies, including a JAR contributed by
+                    // another project. Inspect only opaque artifacts of this variant.
+                    def opaque = configuration.incoming.artifactView { view ->
+                        view.lenient = true
+                        view.componentFilter { id ->
+                            !(id instanceof ProjectComponentIdentifier) && !(id instanceof ModuleComponentIdentifier)
+                        }
+                    }.artifacts
+                    if (!opaque.artifacts.empty || !configuration.allDependencies.withType(FileCollectionDependency).empty) {
+                        gaps << 'file_dependencies_not_in_resolution_graph'
+                    }
+                    if (!opaque.failures.empty) {
+                        gaps << 'file_dependency_coverage_unknown'
+                    }
+                    def document = [format: 'yunxia-gradle-resolution', formatVersion: 1,
+                        gradleVersion: gradle.gradleVersion, androidPluginVersion: components.pluginVersion.version,
+                        module: rootComponent.id.buildTreePath,
+                        variant: selected.name, buildType: selected.buildType, productFlavors: selected.flavors,
+                        configuration: configuration.name, root: root, components: nodes,
+                        edges: edges, issues: gaps.sort()]
+                    File file = project.rootProject.file(output.get())
+                    file.parentFile.mkdirs()
+                    def staging = Files.createTempFile(file.parentFile.toPath(), '.yunxia-gradle-', '.json')
+                    try {
+                        staging.toFile().setText(JsonOutput.prettyPrint(JsonOutput.toJson(document)) + '\n', 'UTF-8')
+                        try {
+                            Files.move(staging, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                        } catch (AtomicMoveNotSupportedException ignored) {
+                            Files.move(staging, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                        }
+                    } finally {
+                        Files.deleteIfExists(staging)
+                    }
+                }
+            }
+        }
+    }
+}

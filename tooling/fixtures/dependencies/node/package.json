@@ -1,0 +1,7 @@
+{
+  "name": "yx-fixture-app",
+  "version": "0.1.0",
+  "private": true,
+  "dependencies": {"yx-fixture-core": "file:yx-fixture-core-1.2.0.tgz"},
+  "devDependencies": {"yx-fixture-check": "file:yx-fixture-check-2.0.0.tgz"}
+}

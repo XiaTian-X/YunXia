@@ -1,0 +1,13 @@
+{
+  "verified_with": "npm 11.19.1 (Node v24.22.0)",
+  "facts": {
+    "packages": {
+      "yx-fixture-core": "1.2.0",
+      "yx-fixture-check": "2.0.0"
+    },
+    "declarations": {
+      "yx-fixture-core": "dependencies",
+      "yx-fixture-check": "devDependencies"
+    }
+  }
+}

@@ -13,5 +13,5 @@
 ## 随源码和离线包交付的材料
 
 - **历史记录。** `docs/provenance.json` 记载当时的制作、权属核对和依赖证据。其原文、旧引用和历史结论依原有依据保留。源码锁、适配登记和测试中的协议引用均指向其各自的固定版本。测试使用的虚构授权、署名和 SPDX 示例只用于预期行为核对。
-- **依赖与品牌。** CI 调用 GitHub Actions 的 checkout、setup-python。命令调用系统 Git 和 GitHub CLI，开发测试另行安装 jsonschema。交付本仓源码和官方 Skill 时未附带这些工具、Python 解释器或第三方库的实现。表格中引用的第三方名称、规范和外来文字依各自条件处理。首页原样展示允夏品牌标识，收到源码不包含标识文件或字体。[CI 工作流](../.github/workflows/check.yml) · [测试依赖](../tooling/requirements-dev.txt) · [品牌方使用声明](https://github.com/XiaTian-X/xia-logo/blob/b194aa77696333c1047fc5f83fad4a057e468f18/README.md#L66-L73)
+- **依赖与品牌。** CI 使用 GitHub Actions 的 checkout、setup-python、setup-node、setup-java 和 Gradle 的 setup-gradle。五生态对照调用相应的外部工具链，仓内测试项目、样例包和 Gradle 导出脚本中的自有原创部分按逐文件范围声明处理。维护命令调用系统 Git 和 GitHub CLI，开发测试另行安装 jsonschema。上述第三方工具的实现按各自渠道取得。表格中引用的第三方名称、规范和外来文字依各自条件处理。首页原样展示允夏品牌标识，收到源码不包含标识文件或字体。[基础 CI](../.github/workflows/check.yml) · [生态对照 CI](../.github/workflows/dependency-ecosystems.yml) · [测试依赖](../tooling/requirements-dev.txt) · [品牌方使用声明](https://github.com/XiaTian-X/xia-logo/blob/b194aa77696333c1047fc5f83fad4a057e468f18/README.md#L66-L73)
 - **离线 Skill。** 包内 `LICENSE.md` 和 `NOTICES.md` 可离线查阅。自有指令和引擎按本版允夏许可提供。2026 年 11 月 30 日，夏 Xià 另行授权其有权处分的目录材料随官方离线 Skill 包原样复制、分发，并保留原有声明及例外。这包括包内实际收录的固定版本、审阅与设计快照、模板、独立或内嵌的版本说明。单独使用材料时按其已有许可或另行取得的依据处理。[随包声明](../skills/yunxia/NOTICES.md) · [构建和安装流程](development.md)

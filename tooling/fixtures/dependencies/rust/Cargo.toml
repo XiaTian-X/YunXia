@@ -1,0 +1,15 @@
+[workspace]
+members = ["helper"]
+resolver = "2"
+
+[workspace.dependencies]
+local-helper = { package = "yx-fixture-core", path = "helper" }
+
+[package]
+name = "yx-fixture-app"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+local-helper.workspace = true

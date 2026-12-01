@@ -45,6 +45,8 @@ OUTPUT_NAMES = {'LICENSE.txt', 'LICENSE.md', 'PROJECT-RIGHTS.md', 'THIRD-PARTY.m
 MAX_FILE = 64 * 1024 * 1024
 MAX_TEXT = 2 * 1024 * 1024
 MAX_FILES = 20000
+# Keep these report-only formats classified as ordinary files in existing format-3 adoption snapshots.
+REPORT_LOCK_FORMATS = {'gradle.lockfile': 'gradle-lock', 'Package.resolved': 'swift-resolved'}
 LEGAL_LIMIT = '仅检查观察、用户确认记录和文件一致性；不认证权属、许可兼容或法律合规。'
 PROFILE_FIELDS = {'identity': {'project_name', 'licensor', 'role'}, 'delivery': {'audience', 'description'}}
 
@@ -663,7 +665,7 @@ def scan_tree(root, state, *, manifests_only=False):
             rel = p.relative_to(root).as_posix()
             if rel in generated or not included(rel):
                 continue
-            if manifests_only and kind(p) != 'dependency-manifest':
+            if manifests_only and name not in REPORT_LOCK_FORMATS and kind(p) != 'dependency-manifest':
                 continue
             if len(files) + len(skipped) >= MAX_FILES:
                 raise WorkflowError('SCAN_LIMIT_EXCEEDED')
@@ -1391,8 +1393,8 @@ def main(argv=None):
     cmd.add_argument('--version', required=True)
     cmd = sub.add_parser('scan')
     cmd.add_argument('--read-only', action='store_true')
-    cmd = sub.add_parser('dependencies', help='离线读取依赖清单及指定的 Cargo 或 SBOM 报告')
-    cmd.add_argument('--input', type=Path, action='append', default=[], help='另行导入的 JSON 文件，可重复提供')
+    cmd = sub.add_parser('dependencies', help='离线读取依赖清单及指定的 Gradle、Cargo、Swift 或 SBOM 文件')
+    cmd.add_argument('--input', type=Path, action='append', default=[], help='外部 JSON 报告或 Gradle/Swift 锁文件，可重复提供')
     cmd.add_argument('--cargo-target', help='生成单份 Cargo metadata 时使用的目标平台')
     cmd.add_argument('--cargo-features', help='生成单份 Cargo metadata 时使用的 feature 选项')
     sub.add_parser('questions')

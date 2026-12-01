@@ -8,12 +8,15 @@ import tomllib
 from ..common import parse_json
 from . import workflow
 from .cargo_dependencies import metadata_report, static_reports
+from .gradle_dependencies import gradle_report
+from .gradle_lock import gradle_lock_report
 from .sbom_dependencies import sbom_report
+from .swift_dependencies import swift_report
 
 
 MAX_INPUT_BYTES = 16 * 1024 * 1024
 MAX_ANALYSIS_BYTES = 64 * 1024 * 1024
-CARGO_FILES = {'Cargo.toml': 'cargo-manifest', 'Cargo.lock': 'cargo-lock'}
+STATIC_FORMATS = {'Cargo.toml': 'cargo-manifest', 'Cargo.lock': 'cargo-lock', **workflow.REPORT_LOCK_FORMATS}
 
 
 def incomplete(fmt, reason):
@@ -35,13 +38,20 @@ def read_input(path, label, remaining, *, expected_size=None):
     return checksum, data, None
 
 
-def imported_report(data):
-    doc = parse_json(data.decode('utf-8-sig'))
+def imported_report(data, name=None):
+    content = data.decode('utf-8-sig')
+    if name == 'gradle.lockfile':
+        return gradle_lock_report(content)
+    doc = parse_json(content)
     if isinstance(doc, dict):
+        if doc.get('format') == 'yunxia-gradle-resolution':
+            return gradle_report(doc)
         if 'bomFormat' in doc or 'spdxVersion' in doc:
             return sbom_report(doc)
         if 'packages' in doc and 'workspace_members' in doc:
             return metadata_report(doc)
+    if name == 'Package.resolved':
+        return swift_report(doc)
     return incomplete('unknown-json', 'unsupported_dependency_report')
 
 
@@ -61,17 +71,17 @@ def analyze(root, snapshot, inputs=(), *, cargo_target=None, cargo_features=None
         issues[issue['path']].append({'reason': issue['reason']})
 
     reports = {}
-    documents = {}
+    cargo_documents = {}
     remaining = MAX_ANALYSIS_BYTES
     for rel, entry in sorted(snapshot['files'].items()):
-        if entry['kind'] != 'dependency-manifest':
-            continue
         name = Path(rel).name
-        if name not in CARGO_FILES:
+        fmt = STATIC_FORMATS.get(name)
+        if fmt is None:
+            if entry['kind'] != 'dependency-manifest':
+                continue
             reports[rel] = {'format': name, 'components': hints[rel], 'relationships': [],
                             'graph_evidence': 'not_provided', 'issues': issues[rel]}
             continue
-        fmt = CARGO_FILES[name]
         try:
             checksum, data, reason = read_input(workflow.local(root, rel), rel, remaining,
                                                expected_size=entry['size'])
@@ -81,13 +91,19 @@ def analyze(root, snapshot, inputs=(), *, cargo_target=None, cargo_features=None
             if checksum != entry['sha256']:
                 raise workflow.WorkflowError('CONCURRENT_EDIT', [rel])
             remaining -= len(data)
-            documents[rel] = tomllib.loads(data.decode('utf-8-sig'))
+            content = data.decode('utf-8-sig')
+            if name == 'Package.resolved':
+                reports[rel] = swift_report(parse_json(content))
+            elif name == 'gradle.lockfile':
+                reports[rel] = gradle_lock_report(content)
+            else:
+                cargo_documents[rel] = tomllib.loads(content)
         except FileNotFoundError:
             raise workflow.WorkflowError('CONCURRENT_EDIT', [rel]) from None
         except (ValueError, RecursionError):
             reports[rel] = incomplete(fmt, 'invalid_dependency_manifest')
 
-    reports.update(static_reports(documents))
+    reports.update(static_reports(cargo_documents))
     sources = [dict(reports[path], path=path, sha256=snapshot['files'][path]['sha256'],
                     input_kind='project_file') for path in sorted(reports)]
     for index, path in enumerate(inputs, start=1):
@@ -99,7 +115,7 @@ def analyze(root, snapshot, inputs=(), *, cargo_target=None, cargo_features=None
                 source = incomplete('unknown-json', reason)
             else:
                 remaining -= len(data)
-                source = imported_report(data)
+                source = imported_report(data, path.name)
         except OSError:
             source = incomplete('unknown-json', 'dependency_input_unreadable')
         except workflow.WorkflowError as error:
@@ -110,7 +126,7 @@ def analyze(root, snapshot, inputs=(), *, cargo_target=None, cargo_features=None
             source = incomplete('unknown-json', 'invalid_dependency_report')
         if with_context and source['format'] == 'cargo-metadata':
             source['declared_export_context'] = {'target': cargo_target, 'features': cargo_features}
-        elif with_context and source['format'] in ('cyclonedx', 'spdx'):
+        elif with_context and source['format'] in ('cyclonedx', 'spdx', 'gradle-resolution', 'gradle-lock', 'swift-resolved'):
             raise workflow.WorkflowError('CARGO_EXPORT_CONTEXT_INVALID', [path.name])
         sources.append(dict(source, path=path.name, sha256=checksum, input_index=index, input_kind='import'))
     return {'report_version': 1, 'unit': workflow.UNIT, 'sources': sources,
@@ -118,16 +134,20 @@ def analyze(root, snapshot, inputs=(), *, cargo_target=None, cargo_features=None
 
 
 def scan_observations(snapshot, report):
-    """Expose current Cargo evidence without modifying the snapshot used by verify."""
-    cargo = {s['path']: s for s in report['sources'] if s['format'] in CARGO_FILES.values()}
+    """Expose current static evidence without modifying the snapshot used by verify."""
+    static = {s['path']: s for s in report['sources'] if s['format'] in STATIC_FORMATS.values()}
     hints = list(snapshot['dependencies'])
-    coverage = [i for i in snapshot['coverage_issues'] if i['path'] not in cargo]
-    for path, source in cargo.items():
+    coverage = [i for i in snapshot['coverage_issues'] if i['path'] not in static]
+    for path, source in static.items():
         for component in source['components']:
             if component.get('role') == 'project':
                 continue
-            hints.append({'manifest': path, 'name': component['name'],
-                          'version_hint': component.get('version') or component.get('requirement'),
-                          'evidence_kind': source['evidence_kind']})
+            hint = {'manifest': path, 'name': component['name'],
+                    'version_hint': component.get('version') or component.get('requirement'),
+                    'evidence_kind': source['evidence_kind']}
+            for key in ('group', 'identity', 'branch', 'revision', 'configurations'):
+                if key in component:
+                    hint[key] = component[key]
+            hints.append(hint)
         coverage.extend(dict(issue, path=path) for issue in source['issues'])
     return hints, coverage

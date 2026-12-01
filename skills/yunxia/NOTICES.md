@@ -2,7 +2,7 @@
 
 2026 年 11 月 30 日，夏 Xià 以个人身份，将其有权处分的 Skill 原创指引、配置与工具实现按《允夏宽松许可证》`2026.11.29` 授权。当前公开署名为「夏 Xià」，此前使用的「夏Xià」指同一许可人，既有署名可继续保留。协议 ID 为 `yunxia-license`。复制和转交受该许可约束的部分时，依第 5 节提供适用的署名、声明和确切版本全文。[随附许可全文](LICENSE.md)
 
-在离线包中，工具授权覆盖 `SKILL.md`、本声明、`agents/`、`references/` 中的上述原创内容、`scripts/yunxia.py`、`scripts/yunxia/` 中的原创实现，以及 `assets/catalog/adapters.json` 中来自工具仓的原创适配配置。引用的第三方材料仍适用各自条件。品牌标志和商标依权利人另行给出的权限使用。
+在离线包中，工具授权覆盖 `SKILL.md`、本声明、`agents/`、`references/` 中的上述原创内容、`scripts/yunxia.py`、`scripts/yunxia/` 中的原创实现、`scripts/export-gradle-dependencies.gradle` 导出脚本，以及 `assets/catalog/adapters.json` 中来自工具仓的原创适配配置。引用的第三方材料仍适用各自条件。品牌标志和商标依权利人另行给出的权限使用。
 
 本项目由夏 Xià 以个人身份提出想法，使用 OpenAI 的 AI 工具实现。历史维护记录也记有 AI 参与修复引擎和补充测试的具体工作。引入材料依其实际来源与许可处理。[工具来源记录](https://github.com/XiaTian-X/YunXia/blob/47768c870a7f4bc760af02b6c9c1a9648ccc55a8/docs/provenance.json)
 
