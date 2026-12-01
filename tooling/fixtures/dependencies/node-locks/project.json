@@ -1,0 +1,7 @@
+{
+  "name": "yx-lock-app",
+  "version": "0.0.1",
+  "private": true,
+  "dependencies": {"@yx-lock-fixture/core": "^1.0.0"},
+  "devDependencies": {"@yx-lock-fixture/checks": "2.0.0"}
+}

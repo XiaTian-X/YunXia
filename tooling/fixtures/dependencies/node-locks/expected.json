@@ -1,0 +1,5 @@
+{
+  "packages": {"@yx-lock-fixture/checks": "2.0.0", "@yx-lock-fixture/core": "1.0.3", "@yx-lock-fixture/leaf": "0.3.0"},
+  "edges": [["@yx-lock-fixture/checks", "@yx-lock-fixture/core"], ["@yx-lock-fixture/core", "@yx-lock-fixture/leaf"]],
+  "direct": {"@yx-lock-fixture/checks": "devDependencies", "@yx-lock-fixture/core": "dependencies"}
+}

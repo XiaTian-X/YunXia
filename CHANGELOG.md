@@ -1,5 +1,9 @@
 # 变更记录
 
+## 0.9.8 · 2026-12-01
+
+- 项目扫描和 `project dependencies --input` 可以离线读取 pnpm、Yarn Classic、Yarn Berry、uv 和 Poetry 锁文件。固定样例和 Node、Python 的原生 CI 对照覆盖这五种格式，已有采用项目沿用原快照核验。[支持格式](skills/yunxia/references/workflow.md#dependency-evidence) · [开发验收](docs/development.md#ecosystem-ci)
+
 ## 0.9.7 · 2026-12-01
 
 - 新增 Android 发布变体运行时依赖图的导出与离线导入，支持现代 `gradle.lockfile` 和 SwiftPM `Package.resolved` v1–v3。Rust、Android、Python、Node 和 Swift 共用离线样例回归，并由分生态 CI 对照真实工具的输出。[依赖核对](skills/yunxia/references/workflow.md#dependency-evidence) · [样例与 CI](docs/development.md#ecosystem-ci)

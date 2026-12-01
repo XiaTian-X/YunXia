@@ -40,6 +40,16 @@ jobs:
           package-manager-cache: false
       - if: matrix.ecosystem == 'rust'
         run: rustup toolchain install 1.93.0 --profile minimal
+      - if: matrix.ecosystem == 'node'
+        name: Prepare pinned Node lock generators
+        run: |
+          npm install --prefix "$RUNNER_TEMP/yunxia-node-lock-tools" --ignore-scripts --no-save --no-audit --no-fund \
+            pnpm@10.33.0 yarn@1.22.22 @yarnpkg/cli-dist@4.9.4
+      - if: matrix.ecosystem == 'python'
+        name: Prepare pinned Python lock generators
+        run: |
+          python -m venv "$RUNNER_TEMP/yunxia-python-lock-tools"
+          "$RUNNER_TEMP/yunxia-python-lock-tools/bin/python" -m pip install 'uv==0.12.13' 'poetry==2.2.1'
       - if: matrix.ecosystem == 'android'
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
@@ -61,6 +71,11 @@ jobs:
             android) python -B tooling/ci/verify_android.py ;;
             swift)   python -B tooling/ci/verify_swift.py ;;
             rust)    RUSTUP_TOOLCHAIN=1.93.0 python -B tooling/ci/verify_ecosystem.py rust ;;
-            python|node) python -B tooling/ci/verify_ecosystem.py "$ECOSYSTEM" ;;
+            python)
+              python -B tooling/ci/verify_ecosystem.py python
+              PATH="$RUNNER_TEMP/yunxia-python-lock-tools/bin:$PATH" python -B tooling/ci/verify_python_locks.py ;;
+            node)
+              python -B tooling/ci/verify_ecosystem.py node
+              python -B tooling/ci/verify_node_locks.py --tools "$RUNNER_TEMP/yunxia-node-lock-tools" ;;
             *) exit 2 ;;
           esac

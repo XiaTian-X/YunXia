@@ -1,0 +1,40 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@yx-lock-fixture/core':
+        specifier: ^1.0.0
+        version: 1.0.3
+    devDependencies:
+      '@yx-lock-fixture/checks':
+        specifier: 2.0.0
+        version: 2.0.0
+
+packages:
+
+  '@yx-lock-fixture/checks@2.0.0':
+    resolution: {integrity: sha512-SX/ryORG2rfgTzZ+IvasXFkwTGk4F+rkfHPmh9gcxNL/JI+f/tiYG80FrWWpUkC7hD6xEPdWMECZqhFmUipQug==}
+
+  '@yx-lock-fixture/core@1.0.3':
+    resolution: {integrity: sha512-F+ITGkDNZQrfe/I1D3zme5S2Nr8WAAFMI6xgFr57YabqS/VngYbe7FeiLwF24W0JqL74sbDow9BXBBP3M9DXpg==}
+
+  '@yx-lock-fixture/leaf@0.3.0':
+    resolution: {integrity: sha512-NWjyvP4Oir3MoBUfjmbEzTZ+lGv5TJPbXKQQpMFr/ZbV96J1IWw/xqkA61XwLkEoNUYI5engBK+NlXu03SBpcA==}
+
+snapshots:
+
+  '@yx-lock-fixture/checks@2.0.0':
+    dependencies:
+      '@yx-lock-fixture/core': 1.0.3
+
+  '@yx-lock-fixture/core@1.0.3':
+    dependencies:
+      '@yx-lock-fixture/leaf': 0.3.0
+
+  '@yx-lock-fixture/leaf@0.3.0': {}

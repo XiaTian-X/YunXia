@@ -32,11 +32,17 @@ python3 -B ENGINE project --root /project dependencies --input /reports/cargo.js
 | `Cargo.toml` | 普通、开发、构建及目标平台依赖的声明，含别名、可选项和工作区继承。扫描范围内有相应成员和工作区清单时，可找到继承依据。 |
 | `Cargo.lock` 格式 3、4 | 锁定的 crate、版本、来源类别及能唯一对应的依赖边。同名不同版本或来源分别记录。 |
 | Cargo metadata JSON 格式 1 | 工作区成员、Cargo 给出的解析关系、节点的 feature 和 crate 的许可字段。仅有包清单时，报告提示缺少解析图。 |
+| pnpm 的 `pnpm-lock.yaml` 格式 9.0 | 按 importer 区分工作区的普通、开发和可选依赖。按 snapshot 区分同包同版本的 peer 实例，连接锁内可唯一定位的引用。若锁中列出随包内嵌的依赖，按所列名称检查实际包内的版本与声明。 |
+| Yarn 的 `yarn.lock` | 支持 Classic v1 和 Berry 的 `__metadata.version: 8`。用锁内 descriptor 对应选定包，保留别名、可识别的 workspace 引用及 Berry 记录的平台条件；Classic 单凭锁无法判断哪些包是项目直接依赖。 |
+| `uv.lock` 格式 1，revision 省略或 0–3 | 按包名、版本及来源区分锁定项。保留工作区信息、marker、可选 extra 和依赖组。多个环境的条目可同时在锁内，核对部署时应选择实际环境。 |
+| `poetry.lock` 格式 1.1、2.0、2.1 | 按锁中实际提供的字段读包、版本、依赖、组、extra 和 marker。根项目到各包的直接关系需结合项目清单核对。 |
 | SwiftPM / Xcode 的 `Package.resolved` v1、v2、v3 | 读取扫描范围内的锁文件，也接受显式导入名为 `Package.resolved` 的文件。按 pin 记录身份、来源种类、版本、分支和修订。锁内未给出的包间依赖关系及许可需另找依据。 |
 | 各模块的 `gradle.lockfile` | 列出锁定的模块版本及其配置名；外部同名锁文件也可通过 `--input` 导入。不同配置可锁定不同版本。判断具体变体的直接依赖和传递关系时，请使用下面的变体报告。 |
 | 允夏 Gradle 变体报告 v1 | 记录模块、实际启用的 AGP 主变体、构建类型、风味和运行时配置。已解析的依赖边、版本约束和未解析项分别输出。 |
 | CycloneDX JSON 1.5、1.6 或 SPDX JSON 2.3 | 为任何生态导入报告中列出的组件、报告对象、许可字段和明确的依赖关系。组件列表、组成关系及依赖关系分别呈现；同名组件保留各自在报告中的身份。 |
 | `package.json`、含 `packages` 的 npm 锁、`pyproject.toml`、简单的 `requirements*.txt` | 沿用既有静态依赖线索，可与 Rust 清单一起查看。其余已识别清单的解析缺口见各来源的 `issues`。 |
+
+四种锁均可直接扫描，也可保留原文件名通过 `--input` 导入。锁格式版本和包管理器版本分别判断。例如 pnpm 10 可以生成格式 9.0 的锁。对未知格式或无法解析的语法，请查看来源的 `issues`。只为能够定位的依赖输出连接；未解析引用和未选定的 peer 要求应按来源中的记录复核。锁文件中的包清单和条件也可覆盖 CI、测试或其他平台。
 
 Cargo 工作区成员覆盖继承依赖的默认 feature 时，留意报告中的冲突提示，并按该成员的 Rust edition 核对 Cargo 导出。CycloneDX 条目只给出 `provides` 时，可以确认它提供哪些组件，依赖状态仍为未知。SPDX 的前置依赖会统一为“使用者 → 所需组件”，并保留原关系名供回查。
 
@@ -52,7 +58,7 @@ python3 -B ENGINE project --root /project dependencies --input /reports/android.
 
 已有锁文件的 Rust 工程可以在相应工作区用 Cargo 导出 JSON，如 `cargo metadata --format-version 1 --locked`。依赖缓存齐备时可加 `--offline`。若实际构建指定平台或 feature，按实际选项导出；导入单份 metadata 时，可用 `--cargo-target` 和 `--cargo-features` 记下当时的选择。这两项是维护者提供的说明。Skill 在导入时不会重新运行 Cargo。[Cargo 官方文档](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html)
 
-`report_version` 标识报告结构。每份已读来源有 `path`、`sha256`、`components`、`relationships` 和 `issues`。外部报告用文件名、输入序号及摘要标识，各份报告的组件编号只在本来源内有效。请检查每份来源的缺口，即使命令执行成功；普通扫描还会在顶层 `coverage_issues` 列出项目清单的缺口。Cargo 静态文件、Swift 和 Gradle 锁文件及导入的 JSON 单份最多 16 MiB，一次最多分析 64 MiB 此类输入。
+`report_version` 标识报告结构。每份已读来源有 `path`、`sha256`、`components`、`relationships` 和 `issues`。外部报告用文件名、输入序号及摘要标识，各份报告的组件编号只在本来源内有效。请检查每份来源的缺口，即使命令执行成功；普通扫描还会在顶层 `coverage_issues` 列出项目清单的缺口。Cargo 静态文件、上述各生态新增支持的锁文件及导入的 JSON 单份最多 16 MiB，一次最多分析 64 MiB 此类输入。
 
 采用快照记录实际项目文件的字节。单独导入项目外的报告只返回分析结果。报告本身的 SHA-256 标识所读文件，核对某个安装包时还应确认报告对应的构建和产物。根据实际分发的组件检查许可原件及声明位置，再通过 `answer` 记录应保留的材料和公开说明。分析结果不会自行写入 `THIRD-PARTY.md`。
 

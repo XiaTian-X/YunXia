@@ -1,0 +1,57 @@
+version = 1
+revision = 3
+requires-python = ">=3.11"
+
+[[package]]
+name = "yx-lock-app"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "yx-lock-core" },
+]
+
+[package.optional-dependencies]
+docs = [
+    { name = "yx-lock-docs" },
+]
+
+[package.dev-dependencies]
+qa = [
+    { name = "yx-lock-qa" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "yx-lock-core", virtual = "libs/core" },
+    { name = "yx-lock-docs", marker = "extra == 'docs'", virtual = "libs/docs" },
+]
+provides-extras = ["docs"]
+
+[package.metadata.requires-dev]
+qa = [{ name = "yx-lock-qa", virtual = "libs/qa" }]
+
+[[package]]
+name = "yx-lock-core"
+version = "1.1.0"
+source = { virtual = "libs/core" }
+dependencies = [
+    { name = "yx-lock-leaf" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "yx-lock-leaf", virtual = "libs/leaf" }]
+
+[[package]]
+name = "yx-lock-docs"
+version = "3.0.0"
+source = { virtual = "libs/docs" }
+
+[[package]]
+name = "yx-lock-leaf"
+version = "1.0.4"
+source = { virtual = "libs/leaf" }
+
+[[package]]
+name = "yx-lock-qa"
+version = "2.0.0"
+source = { virtual = "libs/qa" }

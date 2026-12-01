@@ -8,6 +8,15 @@ import sys
 
 ECOSYSTEMS = ('android', 'swift', 'rust', 'python', 'node')
 SCOPED = {
+    'tooling/src/yunxia/project/node_locks.py': ('node',),
+    'tooling/src/yunxia/project/lock_yaml.py': ('node',),
+    'tooling/src/yunxia/project/python_locks.py': ('python',),
+    'tooling/tests/test_node_locks.py': ('node',),
+    'tooling/tests/test_lock_yaml.py': ('node',),
+    'tooling/tests/test_python_locks.py': ('python',),
+    'tooling/tests/test_ecosystem_lock_inputs.py': ('python', 'node'),
+    'tooling/ci/verify_node_locks.py': ('node',),
+    'tooling/ci/verify_python_locks.py': ('python',),
     'tooling/src/yunxia/project/cargo_dependencies.py': ('rust',),
     'tooling/src/yunxia/project/gradle_dependencies.py': ('android',),
     'tooling/src/yunxia/project/gradle_lock.py': ('android',),
@@ -28,8 +37,11 @@ def select(paths):
     chosen = set()
     for path in paths:
         parts = PurePosixPath(path).parts
-        if parts[:3] == ('tooling', 'fixtures', 'dependencies') and len(parts) >= 4 and parts[3] in ECOSYSTEMS:
-            chosen.add(parts[3])
+        if parts[:3] == ('tooling', 'fixtures', 'dependencies') and len(parts) >= 4:
+            ecosystem = {'node-locks': 'node', 'python-locks': 'python'}.get(parts[3], parts[3])
+            if ecosystem not in ECOSYSTEMS:
+                return list(ECOSYSTEMS)
+            chosen.add(ecosystem)
         elif path in SCOPED:
             chosen.update(SCOPED[path])
         elif (path.startswith(('tooling/', 'skills/yunxia/', '.github/workflows/'))

@@ -1,0 +1,5 @@
+[
+  {"name": "@yx-lock-fixture/core", "version": "1.0.3", "dependencies": {"@yx-lock-fixture/leaf": "0.3.0"}},
+  {"name": "@yx-lock-fixture/checks", "version": "2.0.0", "dependencies": {"@yx-lock-fixture/core": "~1.0.0"}},
+  {"name": "@yx-lock-fixture/leaf", "version": "0.3.0"}
+]

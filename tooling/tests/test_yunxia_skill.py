@@ -557,14 +557,14 @@ class YunXiaWorkflow(unittest.TestCase):
         self.assertFalse(sources[export_hash]['relationships'])
         self.assertNotIn(str(self.temp.name), response.stdout)
 
-    def test_uninspected_slide_deck_and_pnpm_lock_are_reported(self):
+    def test_uninspected_slide_deck_and_bun_lock_are_reported(self):
         with zipfile.ZipFile(self.root/'slides.pptx', 'w') as deck:
             deck.writestr('ppt/media/image1.png', b'fixture')
-        self.write('pnpm-lock.yaml', 'lockfileVersion: "9.0"\n')
+        self.write('bun.lock', '{"lockfileVersion": 1}\n')
         result = yx.scan(self.root, persist=False)
         issues = {(i['path'], i['reason']) for i in result['coverage_issues']}
         self.assertIn(('slides.pptx', 'container_contents_not_inspected'), issues)
-        self.assertIn(('pnpm-lock.yaml', 'unsupported_dependency_manifest'), issues)
+        self.assertIn(('bun.lock', 'unsupported_dependency_manifest'), issues)
 
     def test_large_weight_is_bound_and_verified_across_delivery_formats(self):
         path = self.root/'weights.safetensors'
