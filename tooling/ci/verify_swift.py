@@ -1,9 +1,10 @@
-"""Generate three lock formats with real SwiftPM, using only deterministic local Git repositories.
+"""Compare SwiftPM locks and its exported dependency graph using local test packages.
 
 Run verify_swift.py for the CI comparison. --write-fixtures regenerates the portable samples
-with swift-tools-version 5.5, 5.9 and 5.10. No network access or Apple SDK build is needed.
+with swift-tools-version 5.5, 5.9 and 5.10, plus a diamond-shaped package graph.
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -86,6 +87,96 @@ def compare_report(lock, schema, revisions, *, branch='stable'):
     return actual
 
 
+def verify_graph(base, env, *, write):
+    # Two local packages both use the tagged library; one also uses a branch.
+    # The independent expected graph follows these manifests.
+    for name in ('left', 'right', 'app'):
+        path = base / 'graph' / name
+        src = path / 'Sources' / name
+        src.mkdir(parents=True)
+        (src/'Library.swift').write_text('public struct Library {}\n', encoding='utf-8')
+        if name == 'app':
+            names = ['left', 'right']
+            declarations = [f'.package(path: "../{lib}")' for lib in names]
+        else:
+            names = ['tagged']
+            declarations = [f'.package(url: "{URL}tagged", from: "1.2.3")']
+            if name == 'right':
+                names.append('branched')
+                declarations.append(f'.package(url: "{URL}branched", branch: "stable")')
+        products = ', '.join(f'.product(name: "{lib}", package: "{lib}")' for lib in names)
+        (path/'Package.swift').write_text(
+            f'// swift-tools-version:5.10\nimport PackageDescription\n'
+            f'let package = Package(name: "{name}", products: [.library(name: "{name}", targets: ["{name}"])], '
+            f'dependencies: [{", ".join(declarations)}], targets: [.target(name: "{name}", '
+            f'dependencies: [{products}])])\n', encoding='utf-8')
+
+    app = base/'graph/app'
+    output = base/'graph.json'
+    subprocess.run(['swift', 'package', '--package-path', str(app), '--cache-path', str(base/'cache'),
+                    '--config-path', str(base/'config'), '--security-path', str(base/'security'),
+                    '--disable-dependency-cache', 'show-dependencies', '--format', 'json',
+                    '--output-path', str(output)], env=env, check=True)
+    fixture = FIXTURES/'graph/show-dependencies.json'
+    if write:
+        raw = json.loads(output.read_bytes())
+
+        def portable(node):
+            for field in ('path', 'url'):
+                location = Path(node[field])
+                if location.is_absolute():
+                    node[field] = '/fixture/' + location.resolve().relative_to(base.resolve()).as_posix()
+            for child in node['dependencies']:
+                portable(child)
+
+        portable(raw)
+        fixture.parent.mkdir(exist_ok=True)
+        fixture.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    expected_edges = {('app', 'left'), ('app', 'right'), ('left', 'tagged'),
+                      ('right', 'tagged'), ('right', 'branched')}
+    expected_versions = {'app': None, 'left': None, 'right': None, 'tagged': '1.2.3', 'branched': None}
+    project = base / 'empty'
+    project.mkdir()
+
+    def import_graph(imported):
+        args = [sys.executable, '-B', str(ENGINE), 'project', '--root', str(project),
+                'dependencies', '--input', str(imported)]
+        report, = json.loads(subprocess.check_output(args, env={**env, 'PATH': ''}))['sources']
+        if report['format'] != 'swift-dependency-graph' or report['issues']:
+            raise RuntimeError(f'Invalid SwiftPM dependency graph report: {report}')
+        return report
+
+    for imported in (output, fixture):
+        report = import_graph(imported)
+        lookup = {node['id']: node['identity'] for node in report['components']}
+        versions = {node['identity']: node.get('version') for node in report['components']}
+        # The three local sources move with the temporary project; remote package
+        # origins must remain the declared ones when the same versions are present elsewhere.
+        prefix = Path('/fixture') if imported == fixture else base.resolve()
+        for node in report['components']:
+            identity = node['identity']
+            url = URL + identity if identity in ('tagged', 'branched') else str(prefix/'graph'/identity)
+            if node['name'] != identity or node['source_sha256'] != hashlib.sha256(url.encode()).hexdigest():
+                raise RuntimeError(f'SwiftPM package source or display name differs for {identity}')
+        edges = {(lookup[e['from']], lookup[e['to']]) for e in report['relationships']}
+        if (lookup.get(report['root']) != 'app' or versions != expected_versions or edges != expected_edges
+                or len(lookup) != len(versions) or len(edges) != len(report['relationships'])):
+            raise RuntimeError(f'SwiftPM graph and fixture declarations disagree: {versions}, {edges}')
+    # Local identity uses the directory basename even if the manifest's display name differs.
+    local = base / 'App Demo+'
+    local.mkdir()
+    (local/'Package.swift').write_text('// swift-tools-version:5.10\nimport PackageDescription\n'
+                                       'let package = Package(name: "Application ++")\n', encoding='utf-8')
+    output = base/'local.json'
+    subprocess.run(['swift', 'package', '--package-path', str(local), '--cache-path', str(base/'cache'),
+                    '--config-path', str(base/'config'), '--security-path', str(base/'security'),
+                    'show-dependencies', '--format', 'json', '--output-path', str(output)], env=env, check=True)
+    root, = import_graph(output)['components']
+    if (root.get('role'), root.get('identity'), root.get('name')) != ('project', 'app demo+', 'Application ++'):
+        raise RuntimeError(f'Incorrect local SwiftPM package identity or display name: {root}')
+    print('Verified native SwiftPM package graph, local identities, diamond edges and fixed offline sample')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--write-fixtures', action='store_true')
@@ -107,6 +198,7 @@ def main():
                     raise RuntimeError(f'Unexpected change to Swift lock semantics for v{schema}')
             print(f'Verified SwiftPM lock v{schema} (tools {tools_version})')
 
+        verify_graph(base, env, write=args.write_fixtures)
         if not args.write_fixtures:
             branch = 'release/swift@6'
             git(base/'repos/branched', env, 'branch', branch)

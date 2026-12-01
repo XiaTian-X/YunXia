@@ -32,17 +32,33 @@ python3 -B ENGINE project --root /project dependencies --input /reports/cargo.js
 | `Cargo.toml` | 普通、开发、构建及目标平台依赖的声明，含别名、可选项和工作区继承。扫描范围内有相应成员和工作区清单时，可找到继承依据。 |
 | `Cargo.lock` 格式 3、4 | 锁定的 crate、版本、来源类别及能唯一对应的依赖边。同名不同版本或来源分别记录。 |
 | Cargo metadata JSON 格式 1 | 工作区成员、Cargo 给出的解析关系、节点的 feature 和 crate 的许可字段。仅有包清单时，报告提示缺少解析图。 |
+| npm 的 `package-lock.json` 与历史 `npm-shrinkwrap.json` 格式 1、2、3 | 按锁中的安装位置区分同名包；格式 2/3 读取根和包的声明并定位到相应位置，格式 1 读取嵌套项及 `requires`。格式 1 的顶层可以包含提升的传递依赖，直接依赖需结合根项目清单核对。 |
 | pnpm 的 `pnpm-lock.yaml` 格式 9.0 | 按 importer 区分工作区的普通、开发和可选依赖。按 snapshot 区分同包同版本的 peer 实例，连接锁内可唯一定位的引用。若锁中列出随包内嵌的依赖，按所列名称检查实际包内的版本与声明。 |
 | Yarn 的 `yarn.lock` | 支持 Classic v1 和 Berry 的 `__metadata.version: 8`。用锁内 descriptor 对应选定包，保留别名、可识别的 workspace 引用及 Berry 记录的平台条件；Classic 单凭锁无法判断哪些包是项目直接依赖。 |
 | `uv.lock` 格式 1，revision 省略或 0–3 | 按包名、版本及来源区分锁定项。保留工作区信息、marker、可选 extra 和依赖组。多个环境的条目可同时在锁内，核对部署时应选择实际环境。 |
 | `poetry.lock` 格式 1.1、2.0、2.1 | 按锁中实际提供的字段读包、版本、依赖、组、extra 和 marker。根项目到各包的直接关系需结合项目清单核对。 |
+| Python 标准 `pylock.toml` 或 `pylock.<名称>.toml`，锁版本 1.0 | 保留包条目、环境条件、构件和来源证据。锁声明了包间依赖且能唯一对应条目时记录关系。名称可含连字符，中间只允许一个非空分段，如 `pylock.ci.toml`。 |
+| pip 的 `install --report` JSON v1 | 导入一次安装或模拟安装列出的包、版本、请求标记和来源信息。`requested` 表示用户请求，`is_direct` 表示直接 URL 来源。`requires_dist` 是包声明的要求，条件是否满足取决于实际环境或 extra。 |
+| SwiftPM 的 `show-dependencies --format json` | 导入包级树，记录根、直接和传递关系。多个父包可指向同一包；本地包缺少语义版本时保留缺失状态。目标产品最终包含哪些文件，还需结合实际构建。 |
 | SwiftPM / Xcode 的 `Package.resolved` v1、v2、v3 | 读取扫描范围内的锁文件，也接受显式导入名为 `Package.resolved` 的文件。按 pin 记录身份、来源种类、版本、分支和修订。锁内未给出的包间依赖关系及许可需另找依据。 |
 | 各模块的 `gradle.lockfile` | 列出锁定的模块版本及其配置名；外部同名锁文件也可通过 `--input` 导入。不同配置可锁定不同版本。判断具体变体的直接依赖和传递关系时，请使用下面的变体报告。 |
 | 允夏 Gradle 变体报告 v1 | 记录模块、实际启用的 AGP 主变体、构建类型、风味和运行时配置。已解析的依赖边、版本约束和未解析项分别输出。 |
 | CycloneDX JSON 1.5、1.6 或 SPDX JSON 2.3 | 为任何生态导入报告中列出的组件、报告对象、许可字段和明确的依赖关系。组件列表、组成关系及依赖关系分别呈现；同名组件保留各自在报告中的身份。 |
-| `package.json`、含 `packages` 的 npm 锁、`pyproject.toml`、简单的 `requirements*.txt` | 沿用既有静态依赖线索，可与 Rust 清单一起查看。其余已识别清单的解析缺口见各来源的 `issues`。 |
+| `package.json`、`pyproject.toml`、简单的 `requirements*.txt` | 沿用既有静态依赖线索，可与 Rust 清单一起查看。其余已识别清单的解析缺口见各来源的 `issues`。 |
 
-四种锁均可直接扫描，也可保留原文件名通过 `--input` 导入。锁格式版本和包管理器版本分别判断。例如 pnpm 10 可以生成格式 9.0 的锁。对未知格式或无法解析的语法，请查看来源的 `issues`。只为能够定位的依赖输出连接；未解析引用和未选定的 peer 要求应按来源中的记录复核。锁文件中的包清单和条件也可覆盖 CI、测试或其他平台。
+表中的 npm、pnpm、Yarn、uv、Poetry 和 pylock 锁均可直接扫描，也可保留原文件名通过 `--input` 导入。锁格式版本和包管理器版本分别判断。例如 pnpm 10 可以生成格式 9.0 的锁。对未知格式或无法解析的语法，请查看来源的 `issues`。只为能够定位的依赖输出连接；未解析引用和未选定的 peer 要求应按来源中的记录复核。锁文件中的包清单和条件也可覆盖 CI、测试或其他平台。
+
+同目录同时保留两份 npm 锁时，报告分别列出来源；从项目外导入时，同时提供这两份文件即可核对双锁选择。目标安装位置缺席的可选依赖可在报告的 `optional_without_install_location` 中查到。npm 11 优先读取 `npm-shrinkwrap.json`，npm 12 停止读取它。核对实际安装时，请以项目使用的 npm 版本选择相应来源。[npm 11 锁文件](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/) · [npm 12 的变更](https://docs.npmjs.com/cli/v12/configuring-npm/package-lock-json/#npm-shrinkwrapjson)
+
+pip 和 SwiftPM 的 JSON 使用显式导入，文件名可自定。下例在目标项目自己的环境中生成报告，再由安装了 Skill 的机器读取。pip 示例使用模拟安装，`--ignore-installed` 会把已安装包也纳入此次拟安装列表。SwiftPM 的路径和 URL 按来源区分，输出省略原路径。
+
+```bash
+python -m pip install --dry-run --ignore-installed --report /reports/pip.json -r requirements.txt
+swift package show-dependencies --format json > /reports/swift.json
+python3 -B ENGINE project --root /project dependencies --input /reports/pip.json --input /reports/swift.json
+```
+
+按实际项目选择相应命令，并使用可写的报告目录。Python 标准锁中未列出包间依赖时，仍可核对锁定包与适用条件。pip 安装报告的覆盖范围取决于当次参数和环境。[PyPA 锁文件规范](https://packaging.python.org/en/latest/specifications/pylock-toml/) · [pip 安装报告](https://pip.pypa.io/en/stable/reference/installation-report/) · [SwiftPM 包依赖](https://docs.swift.org/swiftpm/documentation/packagemanagerdocs/addingdependencies/)
 
 Cargo 工作区成员覆盖继承依赖的默认 feature 时，留意报告中的冲突提示，并按该成员的 Rust edition 核对 Cargo 导出。CycloneDX 条目只给出 `provides` 时，可以确认它提供哪些组件，依赖状态仍为未知。SPDX 的前置依赖会统一为“使用者 → 所需组件”，并保留原关系名供回查。
 

@@ -1,0 +1,115 @@
+{
+  "name": "yx-lock-app",
+  "version": "0.0.1",
+  "lockfileVersion": 2,
+  "requires": true,
+  "packages": {
+    "": {
+      "name": "yx-lock-app",
+      "version": "0.0.1",
+      "workspaces": [
+        "packages/*"
+      ],
+      "dependencies": {
+        "@yx-lock-fixture/core": "^1.0.0",
+        "alias-for-leaf": "npm:@yx-lock-fixture/leaf@0.3.0"
+      },
+      "devDependencies": {
+        "@yx-lock-fixture/checks": "2.0.0"
+      }
+    },
+    "node_modules/@yx-lock-fixture/checks": {
+      "version": "2.0.0",
+      "resolved": "http://registry.yunxia.invalid/@yx-lock-fixture/checks/-/checks-2.0.0.tgz",
+      "integrity": "sha512-SX/ryORG2rfgTzZ+IvasXFkwTGk4F+rkfHPmh9gcxNL/JI+f/tiYG80FrWWpUkC7hD6xEPdWMECZqhFmUipQug==",
+      "dev": true,
+      "dependencies": {
+        "@yx-lock-fixture/core": "~1.0.0"
+      }
+    },
+    "node_modules/@yx-lock-fixture/core": {
+      "version": "1.0.3",
+      "resolved": "http://registry.yunxia.invalid/@yx-lock-fixture/core/-/core-1.0.3.tgz",
+      "integrity": "sha512-F+ITGkDNZQrfe/I1D3zme5S2Nr8WAAFMI6xgFr57YabqS/VngYbe7FeiLwF24W0JqL74sbDow9BXBBP3M9DXpg==",
+      "dependencies": {
+        "@yx-lock-fixture/leaf": "0.3.0"
+      }
+    },
+    "node_modules/@yx-lock-fixture/core/node_modules/@yx-lock-fixture/leaf": {
+      "version": "0.3.0",
+      "resolved": "http://registry.yunxia.invalid/@yx-lock-fixture/leaf/-/leaf-0.3.0.tgz",
+      "integrity": "sha512-NWjyvP4Oir3MoBUfjmbEzTZ+lGv5TJPbXKQQpMFr/ZbV96J1IWw/xqkA61XwLkEoNUYI5engBK+NlXu03SBpcA=="
+    },
+    "node_modules/alias-for-leaf": {
+      "name": "@yx-lock-fixture/leaf",
+      "version": "0.3.0",
+      "resolved": "http://registry.yunxia.invalid/@yx-lock-fixture/leaf/-/leaf-0.3.0.tgz",
+      "integrity": "sha512-NWjyvP4Oir3MoBUfjmbEzTZ+lGv5TJPbXKQQpMFr/ZbV96J1IWw/xqkA61XwLkEoNUYI5engBK+NlXu03SBpcA=="
+    },
+    "node_modules/yx-npm-plugin": {
+      "resolved": "packages/plugin",
+      "link": true
+    },
+    "packages/plugin": {
+      "name": "yx-npm-plugin",
+      "version": "1.0.0",
+      "optionalDependencies": {
+        "@yx-lock-fixture/leaf": "0.3.0"
+      },
+      "peerDependencies": {
+        "@yx-lock-fixture/core": "^1.0.0"
+      }
+    },
+    "packages/plugin/node_modules/@yx-lock-fixture/leaf": {
+      "version": "0.3.0",
+      "resolved": "http://registry.yunxia.invalid/@yx-lock-fixture/leaf/-/leaf-0.3.0.tgz",
+      "integrity": "sha512-NWjyvP4Oir3MoBUfjmbEzTZ+lGv5TJPbXKQQpMFr/ZbV96J1IWw/xqkA61XwLkEoNUYI5engBK+NlXu03SBpcA==",
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "@yx-lock-fixture/checks": {
+      "version": "2.0.0",
+      "resolved": "http://registry.yunxia.invalid/@yx-lock-fixture/checks/-/checks-2.0.0.tgz",
+      "integrity": "sha512-SX/ryORG2rfgTzZ+IvasXFkwTGk4F+rkfHPmh9gcxNL/JI+f/tiYG80FrWWpUkC7hD6xEPdWMECZqhFmUipQug==",
+      "dev": true,
+      "requires": {
+        "@yx-lock-fixture/core": "~1.0.0"
+      }
+    },
+    "@yx-lock-fixture/core": {
+      "version": "1.0.3",
+      "resolved": "http://registry.yunxia.invalid/@yx-lock-fixture/core/-/core-1.0.3.tgz",
+      "integrity": "sha512-F+ITGkDNZQrfe/I1D3zme5S2Nr8WAAFMI6xgFr57YabqS/VngYbe7FeiLwF24W0JqL74sbDow9BXBBP3M9DXpg==",
+      "requires": {
+        "@yx-lock-fixture/leaf": "0.3.0"
+      },
+      "dependencies": {
+        "@yx-lock-fixture/leaf": {
+          "version": "0.3.0",
+          "resolved": "http://registry.yunxia.invalid/@yx-lock-fixture/leaf/-/leaf-0.3.0.tgz",
+          "integrity": "sha512-NWjyvP4Oir3MoBUfjmbEzTZ+lGv5TJPbXKQQpMFr/ZbV96J1IWw/xqkA61XwLkEoNUYI5engBK+NlXu03SBpcA=="
+        }
+      }
+    },
+    "alias-for-leaf": {
+      "version": "npm:@yx-lock-fixture/leaf@0.3.0",
+      "resolved": "http://registry.yunxia.invalid/@yx-lock-fixture/leaf/-/leaf-0.3.0.tgz",
+      "integrity": "sha512-NWjyvP4Oir3MoBUfjmbEzTZ+lGv5TJPbXKQQpMFr/ZbV96J1IWw/xqkA61XwLkEoNUYI5engBK+NlXu03SBpcA=="
+    },
+    "yx-npm-plugin": {
+      "version": "file:packages/plugin",
+      "requires": {
+        "@yx-lock-fixture/leaf": "0.3.0"
+      },
+      "dependencies": {
+        "@yx-lock-fixture/leaf": {
+          "version": "0.3.0",
+          "resolved": "http://registry.yunxia.invalid/@yx-lock-fixture/leaf/-/leaf-0.3.0.tgz",
+          "integrity": "sha512-NWjyvP4Oir3MoBUfjmbEzTZ+lGv5TJPbXKQQpMFr/ZbV96J1IWw/xqkA61XwLkEoNUYI5engBK+NlXu03SBpcA==",
+          "optional": true
+        }
+      }
+    }
+  }
+}

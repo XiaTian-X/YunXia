@@ -18,7 +18,7 @@ skill-test:
 deps-test:
 	$(PYTHON) -B -m unittest discover -s tooling/tests -p 'test_ecosystem*.py' -v
 	$(PYTHON) -B -m unittest discover -s tooling/tests -p 'test_gradle*.py' -v
-	$(PYTHON) -B -m unittest discover -s tooling/tests -p 'test_swift_dependencies.py' -v
+	$(PYTHON) -B -m unittest discover -s tooling/tests -p 'test_swift*.py' -v
 	$(PYTHON) -B -m unittest discover -s tooling/tests -p 'test_*locks.py' -v
 	$(PYTHON) -B -m unittest discover -s tooling/tests -p 'test_lock_yaml.py' -v
 

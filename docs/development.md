@@ -79,7 +79,8 @@ python3 -B tooling/yunxia.py source pin --id YunXia-Agreements --commit FULL_COM
 | 首批 · 0.9.6 | Cargo 清单、锁、metadata；CycloneDX 与 SPDX JSON 导入 | 工作区成员继承、同名多版本、目标与 feature、报告局部 ID、关系方向、未知许可与缺失关系。原格式 3 项目继续核验，实际文件变化仍会使原快照过期。 |
 | 0.9.7 | Android 主变体运行时图、现代 Gradle 锁、SwiftPM 锁 v1–v3；五生态真实工具对照 | 按模块、渠道和构建类型区分 Android 运行时依赖；按身份、版本、分支与修订核对 Swift pin。 |
 | 0.9.8 | pnpm 格式 9.0、Yarn Classic v1 与 Berry 格式 8、uv 格式 1 和 Poetry 锁 | 核对工作区、依赖别名、peer 实例、分组、extra 与 marker；与各包管理器重新生成的锁及原生依赖输出对照。 |
-| 后续 · 常见锁文件 | npm 旧布局、其他 pnpm 与 Yarn 锁格式、Bun、Deno；Python 的 pylock、Pipenv；Go modules、Composer、NuGet | 每个声称支持的格式版本分别测试。区分工作区、环境条件、目标框架，以及 Go 校验记录和实际选定模块。 |
+| 0.9.9 | npm 锁和历史 shrinkwrap 格式 1–3、PyPA pylock 1.0、pip 安装报告 v1、SwiftPM JSON 包依赖树 | npm 按安装位置辨别同名实例，pylock 只连接有唯一依据的关系，pip 保留安装范围与条件声明；SwiftPM 保留菱形图的各条边。原生导出的 JSON 只经显式输入读取。 |
+| 后续 · 常见锁文件 | 其他 pnpm 与 Yarn 锁格式、Bun、Deno；Python 的 Pipenv；Go modules、Composer、NuGet | 每个声称支持的格式版本分别测试。区分工作区、环境条件、目标框架，以及 Go 校验记录和实际选定模块。 |
 | 后续 · 构建工具导出 | Maven、Dart、Flutter、Conan 等生态的原生导出，按需要补充其他 Gradle 配置和 Bundler 等格式 | 核对具体构建配置、运行平台及依赖用途；已有受支持 SBOM 的项目可以直接导入。 |
 
 新解析器只读取明确支持的格式，通过一个来源内的标识连接组件，并保留未解析部分的原因。混合项目、外部报告缺失或过大、同一输入重复运行、离线安装包和已有采用的升级核验均需覆盖。扩展分析时沿用旧快照的确认依据，依赖报告的格式版本可独立演进。
@@ -102,6 +103,8 @@ Node 和 Python 的锁文件另有两项原生对照。CI 在临时目录安装�
 
 - Node 使用 pnpm 10.33.0、Yarn Classic 1.22.22 和 Yarn 4.9.4。三者从回环地址上的测试包源重建锁，再以空缓存按仓内固定锁进行冻结安装，两次均按 Node 实际查找包的结果核对。可按工作流安装到临时 npm 前缀，再运行 `python3 -B tooling/ci/verify_node_locks.py --tools <该前缀>`。[pnpm 锁格式](https://github.com/pnpm/spec/blob/master/lockfile/9.0.md) · [Yarn Classic 锁文件](https://classic.yarnpkg.com/lang/en/docs/yarn-lock/) · [Yarn Berry 的读写实现](https://github.com/yarnpkg/berry/blob/master/packages/yarnpkg-core/sources/Project.ts)
 - Python 使用 uv 0.12.13 和 Poetry 2.2.1 从本地包重建锁。将两个可执行文件放入 PATH，运行 `python3 -B tooling/ci/verify_python_locks.py`。脚本用 uv 的依赖树区分普通依赖、extra 和依赖组，并用 Poetry 的分组查询和带或不带 extra 的模拟安装核对选择结果。[uv 项目锁文件](https://docs.astral.sh/uv/concepts/projects/layout/) · [Poetry 锁文件实现](https://github.com/python-poetry/poetry/blob/2.2.1/src/poetry/packages/locker.py)
+
+0.9.9 的 npm 对照运行 `python3 -B tooling/ci/verify_npm_graph.py`，核对三种锁格式。Node 作业另用固定的 npm 11.19.1 和 12.2.3 对照同目录双锁的选择。Python 对照在临时环境固定 pip 26.2.1，运行该环境的 `python -B tooling/ci/verify_pylock_reports.py`，从自有本地 wheel 生成标准锁和安装报告。Swift 原生检查沿用 `tooling/ci/verify_swift.py`，另建含共享传递包的测试工程，与导出的包级图对照。离线回归仍只需 Python。
 
 [原生对照工作流](../.github/workflows/dependency-ecosystems.yml) 在推送和 PR 时按改动选择任务。例如仅修改 Android 导出器时运行 Android，对共享扫描器或工作流的修改运行全部五项。手动触发也运行全部五项。Swift 在 macOS 上运行，其他生态使用 Linux。原生任务缺少必要工具时报告失败，普通 `make check` 始终包含离线回归。新增支持时，保留最小可复现输入，记录生成方式，用固定预期和独立的原生输出共同检验。
 

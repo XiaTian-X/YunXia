@@ -45,8 +45,6 @@ OUTPUT_NAMES = {'LICENSE.txt', 'LICENSE.md', 'PROJECT-RIGHTS.md', 'THIRD-PARTY.m
 MAX_FILE = 64 * 1024 * 1024
 MAX_TEXT = 2 * 1024 * 1024
 MAX_FILES = 20000
-# Keep these report-only formats classified as ordinary files in existing format-3 adoption snapshots.
-REPORT_LOCK_FORMATS = {'gradle.lockfile': 'gradle-lock', 'Package.resolved': 'swift-resolved'}
 LEGAL_LIMIT = '仅检查观察、用户确认记录和文件一致性；不认证权属、许可兼容或法律合规。'
 PROFILE_FIELDS = {'identity': {'project_name', 'licensor', 'role'}, 'delivery': {'audience', 'description'}}
 
@@ -626,6 +624,8 @@ def read_asset(path, rel, expected_stat, *, inspect_text=False, text_limit=None)
 
 
 def scan_tree(root, state, *, manifests_only=False):
+    if manifests_only:
+        from .dependencies import static_format
     files, skipped, dependencies, coverage = {}, [], [], []
     scope = state.get('scope', ['.'] if UNIT == 'main' else None)
     if scope is None:
@@ -665,7 +665,7 @@ def scan_tree(root, state, *, manifests_only=False):
             rel = p.relative_to(root).as_posix()
             if rel in generated or not included(rel):
                 continue
-            if manifests_only and name not in REPORT_LOCK_FORMATS and kind(p) != 'dependency-manifest':
+            if manifests_only and kind(p) != 'dependency-manifest' and static_format(name) is None:
                 continue
             if len(files) + len(skipped) >= MAX_FILES:
                 raise WorkflowError('SCAN_LIMIT_EXCEEDED')

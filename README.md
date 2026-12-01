@@ -34,7 +34,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 维护工具与 Skill | `0.9.8` |
+| 维护工具与 Skill | `0.9.9` |
 | 协议仓库默认位置 | `repositories/YunXia-Agreements/`，父仓整体忽略 |
 | 构建协议来源 | [sources.lock.json](sources.lock.json) 固定仓库与完整目录提交 |
 | 当前构建收录 | 《允夏宽松许可证》正式版 [2026.11.29](https://github.com/XiaTian-X/YunXia-Agreements/releases/tag/yunxia-license/v2026.11.29) 及五份历史草案或候选；可采用版本见 `project catalog` |
@@ -78,7 +78,7 @@ Agent 可以从初步目标开始梳理立项、比较已有协议、起草条�
 
 同一项目可以按代码、文档等范围建立不同采用单元。主体、权限和范围由真实事实确认，观察到的署名、Git 身份或模型调用不自动证明权属。结构通过不等于权属或许可兼容性认证。
 
-Node 和 Python 项目可离线读取 pnpm、Yarn、uv 和 Poetry 锁，分别核对锁定包、依赖关系及适用条件。Rust、Swift 和 Gradle 项目也可直接扫描受支持的锁文件。核对特定 Android 发布变体时，可在项目现有构建环境导出其运行时依赖图。Skill 也能导入 Cargo metadata、CycloneDX 或 SPDX JSON。日常开发只需 Python 即可核对五个生态的固定样例。[依赖核对示例](skills/yunxia/references/workflow.md#dependency-evidence) · [样例与 CI](docs/development.md#ecosystem-ci)
+Node 和 Python 项目可离线读取 npm、pnpm、Yarn、uv、Poetry 以及标准 pylock 锁文件，核对锁定包和依赖关系。已有 pip 安装报告或 SwiftPM 包依赖树的项目，也可直接导入原生 JSON。Rust、Swift 和 Gradle 项目也可直接扫描受支持的锁文件。核对特定 Android 发布变体时，可在项目现有构建环境导出其运行时依赖图。Skill 也能导入 Cargo metadata、CycloneDX 或 SPDX JSON。日常开发只需 Python 即可核对五个生态的固定样例。[依赖核对示例](skills/yunxia/references/workflow.md#dependency-evidence) · [样例与 CI](docs/development.md#ecosystem-ci)
 
 目前支持经过逐版本登记和测试的 `scope-license-v1` 工作流；收录一份协议不表示已支持自动生成。安装后的 Skill 携带固定目录和资产，无需网络、Git 或两个源码仓库。
 

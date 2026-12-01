@@ -1,5 +1,9 @@
 # 变更记录
 
+## 0.9.9 · 2026-12-01
+
+- npm 锁格式 1–3 和历史 shrinkwrap 现可按安装位置核对依赖。新增 Python 标准锁 1.0、pip 安装报告 v1 与 SwiftPM 包级依赖树的离线解析，并扩展 Node、Python、Swift 的原生对照。格式 3 的既有授权快照沿用原核验方式。[支持格式与命令](skills/yunxia/references/workflow.md#dependency-evidence)
+
 ## 0.9.8 · 2026-12-01
 
 - 项目扫描和 `project dependencies --input` 可以离线读取 pnpm、Yarn Classic、Yarn Berry、uv 和 Poetry 锁文件。固定样例和 Node、Python 的原生 CI 对照覆盖这五种格式，已有采用项目沿用原快照核验。[支持格式](skills/yunxia/references/workflow.md#dependency-evidence) · [开发验收](docs/development.md#ecosystem-ci)

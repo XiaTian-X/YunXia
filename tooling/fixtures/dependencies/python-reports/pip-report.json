@@ -1,0 +1,86 @@
+{
+  "version": "1",
+  "pip_version": "26.2.1",
+  "install": [
+    {
+      "download_info": {
+        "url": "http://wheels.yunxia.invalid/wheels/yx_report_core-1.1.0-py3-none-any.whl",
+        "archive_info": {
+          "hashes": {
+            "sha256": "88a8d5d33d4edfd365dbf173af45f16714311438904bb92d5787f2a664309d32"
+          },
+          "hash": "sha256=88a8d5d33d4edfd365dbf173af45f16714311438904bb92d5787f2a664309d32"
+        }
+      },
+      "is_direct": false,
+      "is_yanked": false,
+      "requested": true,
+      "metadata": {
+        "metadata_version": "2.1",
+        "name": "yx-report-core",
+        "version": "1.1.0",
+        "requires_dist": [
+          "yx-report-leaf==0.3.0",
+          "yx-report-docs==2.0.0; extra == \"docs\""
+        ],
+        "provides_extra": [
+          "docs"
+        ]
+      },
+      "requested_extras": [
+        "docs"
+      ]
+    },
+    {
+      "download_info": {
+        "url": "http://wheels.yunxia.invalid/wheels/yx_report_docs-2.0.0-py3-none-any.whl",
+        "archive_info": {
+          "hashes": {
+            "sha256": "4f22c88ba1f71a531d0e8a40626d3191097512f71a03dbcebca958bf09aea40e"
+          },
+          "hash": "sha256=4f22c88ba1f71a531d0e8a40626d3191097512f71a03dbcebca958bf09aea40e"
+        }
+      },
+      "is_direct": false,
+      "is_yanked": false,
+      "requested": false,
+      "metadata": {
+        "metadata_version": "2.1",
+        "name": "yx-report-docs",
+        "version": "2.0.0"
+      }
+    },
+    {
+      "download_info": {
+        "url": "http://wheels.yunxia.invalid/wheels/yx_report_leaf-0.3.0-py3-none-any.whl",
+        "archive_info": {
+          "hashes": {
+            "sha256": "a5a6305ce1a0d5d32a28f028366c98cc420cb370c64dc5a7740fc6e13e9e1371"
+          },
+          "hash": "sha256=a5a6305ce1a0d5d32a28f028366c98cc420cb370c64dc5a7740fc6e13e9e1371"
+        }
+      },
+      "is_direct": false,
+      "is_yanked": false,
+      "requested": false,
+      "metadata": {
+        "metadata_version": "2.1",
+        "name": "yx-report-leaf",
+        "version": "0.3.0"
+      }
+    }
+  ],
+  "environment": {
+    "implementation_name": "cpython",
+    "implementation_version": "3.14.7",
+    "os_name": "posix",
+    "platform_machine": "arm64",
+    "platform_release": "27.2.0",
+    "platform_system": "Darwin",
+    "platform_version": "Darwin Kernel Version 27.2.0: Wed Oct 14 23:48:16 PDT 2026; root:xnu-13432.41.4~25/RELEASE_ARM64_T8112",
+    "python_full_version": "3.14.7",
+    "platform_python_implementation": "CPython",
+    "python_version": "3.14",
+    "sys_platform": "darwin"
+  }
+}

@@ -1,0 +1,35 @@
+lock-version = "1.0"
+created-by = "pip"
+
+[[packages]]
+name = "yx-report-core"
+version = "1.1.0"
+
+[[packages.wheels]]
+name = "yx_report_core-1.1.0-py3-none-any.whl"
+url = "http://wheels.yunxia.invalid/wheels/yx_report_core-1.1.0-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "88a8d5d33d4edfd365dbf173af45f16714311438904bb92d5787f2a664309d32"
+
+[[packages]]
+name = "yx-report-docs"
+version = "2.0.0"
+
+[[packages.wheels]]
+name = "yx_report_docs-2.0.0-py3-none-any.whl"
+url = "http://wheels.yunxia.invalid/wheels/yx_report_docs-2.0.0-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "4f22c88ba1f71a531d0e8a40626d3191097512f71a03dbcebca958bf09aea40e"
+
+[[packages]]
+name = "yx-report-leaf"
+version = "0.3.0"
+
+[[packages.wheels]]
+name = "yx_report_leaf-0.3.0-py3-none-any.whl"
+url = "http://wheels.yunxia.invalid/wheels/yx_report_leaf-0.3.0-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "a5a6305ce1a0d5d32a28f028366c98cc420cb370c64dc5a7740fc6e13e9e1371"

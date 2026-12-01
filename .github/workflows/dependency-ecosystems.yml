@@ -45,11 +45,25 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/yunxia-node-lock-tools" --ignore-scripts --no-save --no-audit --no-fund \
             pnpm@10.33.0 yarn@1.22.22 @yarnpkg/cli-dist@4.9.4
+      - if: matrix.ecosystem == 'node'
+        name: Compare npm 11 and 12 lock selection
+        shell: bash
+        run: |
+          for version in 11.19.1 12.2.3; do
+            prefix="$RUNNER_TEMP/yunxia-npm-$version"
+            npm install --prefix "$prefix" --ignore-scripts --no-save --no-audit --no-fund "npm@$version"
+            (
+              export PATH="$prefix/node_modules/.bin:$PATH"
+              test "$(npm --version)" = "$version"
+              echo "Comparing lock selection with npm $version"
+              python -B tooling/ci/verify_npm_graph.py
+            )
+          done
       - if: matrix.ecosystem == 'python'
         name: Prepare pinned Python lock generators
         run: |
           python -m venv "$RUNNER_TEMP/yunxia-python-lock-tools"
-          "$RUNNER_TEMP/yunxia-python-lock-tools/bin/python" -m pip install 'uv==0.12.13' 'poetry==2.2.1'
+          "$RUNNER_TEMP/yunxia-python-lock-tools/bin/python" -m pip install 'uv==0.12.13' 'poetry==2.2.1' 'pip==26.2.1'
       - if: matrix.ecosystem == 'android'
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
@@ -73,9 +87,11 @@ jobs:
             rust)    RUSTUP_TOOLCHAIN=1.93.0 python -B tooling/ci/verify_ecosystem.py rust ;;
             python)
               python -B tooling/ci/verify_ecosystem.py python
-              PATH="$RUNNER_TEMP/yunxia-python-lock-tools/bin:$PATH" python -B tooling/ci/verify_python_locks.py ;;
+              PATH="$RUNNER_TEMP/yunxia-python-lock-tools/bin:$PATH" python -B tooling/ci/verify_python_locks.py
+              "$RUNNER_TEMP/yunxia-python-lock-tools/bin/python" -B tooling/ci/verify_pylock_reports.py ;;
             node)
               python -B tooling/ci/verify_ecosystem.py node
+              python -B tooling/ci/verify_npm_graph.py
               python -B tooling/ci/verify_node_locks.py --tools "$RUNNER_TEMP/yunxia-node-lock-tools" ;;
             *) exit 2 ;;
           esac

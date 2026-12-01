@@ -41,8 +41,8 @@ def normalized_facts(ecosystem, project):
         }
     if ecosystem == "node":
         return {
-            "packages": {c["name"].removeprefix("node_modules/"): c["version_hint"]
-                         for c in sources["package-lock.json"]["components"]},
+            "packages": {c["name"]: c["version"] for c in sources["package-lock.json"]["components"]
+                         if c.get("role") != "project"},
             "declarations": {c["name"]: c["group"] for c in sources["package.json"]["components"]},
         }
     return {
