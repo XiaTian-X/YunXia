@@ -1,5 +1,9 @@
 # 变更记录
 
+## 0.9.6 · 2026-12-01
+
+- 项目扫描可以读取 Cargo 清单和锁文件。新增只读命令 `project dependencies`，支持同时核对项目内的清单，以及单独提供的 Cargo metadata、CycloneDX 和 SPDX JSON。已有采用记录继续使用原快照核验。[依赖核对](skills/yunxia/references/workflow.md#dependency-evidence)
+
 ## 0.9.5 · 2026-11-30
 
 - 采用项目时可预览、更新 README 的许可入口。已有章节原位维护，正式摘要指向采用单元实际生成的全文和范围声明。[README 许可入口与摘要](skills/yunxia/references/workflow.md#readme-license)

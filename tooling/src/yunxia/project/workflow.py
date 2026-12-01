@@ -604,7 +604,7 @@ def metadata_hint(value):
     return None
 
 
-def read_asset(path, rel, expected_stat, *, inspect_text=False):
+def read_asset(path, rel, expected_stat, *, inspect_text=False, text_limit=None):
     """Hash the same regular file we inspected, retaining only small text candidates."""
     flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
     with os.fdopen(os.open(path, flags), 'rb') as source:
@@ -612,7 +612,7 @@ def read_asset(path, rel, expected_stat, *, inspect_text=False):
         if not stat.S_ISREG(before.st_mode) or not os.path.samestat(before, expected_stat) or before.st_size != expected_stat.st_size:
             raise WorkflowError('CONCURRENT_EDIT', [rel])
         data = None
-        if inspect_text and before.st_size <= MAX_TEXT:
+        if inspect_text and before.st_size <= (MAX_TEXT if text_limit is None else text_limit):
             data = source.read(before.st_size + 1)
             checksum = digest(data)
         else:
@@ -623,7 +623,7 @@ def read_asset(path, rel, expected_stat, *, inspect_text=False):
     return checksum, data
 
 
-def scan_tree(root, state):
+def scan_tree(root, state, *, manifests_only=False):
     files, skipped, dependencies, coverage = {}, [], [], []
     scope = state.get('scope', ['.'] if UNIT == 'main' else None)
     if scope is None:
@@ -662,6 +662,8 @@ def scan_tree(root, state):
             p = parent / name
             rel = p.relative_to(root).as_posix()
             if rel in generated or not included(rel):
+                continue
+            if manifests_only and kind(p) != 'dependency-manifest':
                 continue
             if len(files) + len(skipped) >= MAX_FILES:
                 raise WorkflowError('SCAN_LIMIT_EXCEEDED')
@@ -726,15 +728,18 @@ def delta(old, new):
 
 
 def scan(root, persist=True):
+    from . import dependencies
     state, before = load_state_with_bytes(root)
     snapshot = scan_tree(root, state)
+    report = dependencies.analyze(root, snapshot)
+    hints, coverage = dependencies.scan_observations(snapshot, report)
     changes = delta(state['snapshot'], snapshot)
     if persist and snapshot != state['snapshot']:
         state['history'].append({'event': 'scan', 'at': now(), 'changes': changes})
         state['snapshot'] = snapshot
         transaction(root, {STATE: encoded(state)}, expected={STATE: before})
     return {'snapshot_id': fingerprint(snapshot), 'files': snapshot['files'], 'skipped': snapshot['skipped'],
-            'dependency_hints': snapshot['dependencies'], 'coverage_issues': snapshot['coverage_issues'],
+            'dependency_hints': hints, 'coverage_issues': coverage, 'dependency_report': report,
             'changes': changes, 'persisted': persist, 'selected_agreement': state['selected_agreement'],
             'legal_assessment': 'not_performed', 'limit': LEGAL_LIMIT}
 
@@ -1386,6 +1391,10 @@ def main(argv=None):
     cmd.add_argument('--version', required=True)
     cmd = sub.add_parser('scan')
     cmd.add_argument('--read-only', action='store_true')
+    cmd = sub.add_parser('dependencies', help='离线读取依赖清单及指定的 Cargo 或 SBOM 报告')
+    cmd.add_argument('--input', type=Path, action='append', default=[], help='另行导入的 JSON 文件，可重复提供')
+    cmd.add_argument('--cargo-target', help='生成单份 Cargo metadata 时使用的目标平台')
+    cmd.add_argument('--cargo-features', help='生成单份 Cargo metadata 时使用的 feature 选项')
     sub.add_parser('questions')
     cmd = sub.add_parser('scope')
     cmd.add_argument('--path', action='append', required=True)
@@ -1432,6 +1441,11 @@ def main(argv=None):
                 return select_agreement(root, args.agreement, args.version)
             if args.command == 'scan':
                 return scan(root, persist=not args.read_only)
+            if args.command == 'dependencies':
+                from . import dependencies
+                manifests = scan_tree(root, load_state(root), manifests_only=True)
+                return dependencies.analyze(root, manifests, args.input,
+                                            cargo_target=args.cargo_target, cargo_features=args.cargo_features)
             if args.command == 'questions':
                 return questions(root)
             if args.command == 'answer':

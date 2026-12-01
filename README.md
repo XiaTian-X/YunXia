@@ -34,7 +34,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 维护工具与 Skill | `0.9.5` |
+| 维护工具与 Skill | `0.9.6` |
 | 协议仓库默认位置 | `repositories/YunXia-Agreements/`，父仓整体忽略 |
 | 构建协议来源 | [sources.lock.json](sources.lock.json) 固定仓库与完整目录提交 |
 | 当前构建收录 | 《允夏宽松许可证》正式版 [2026.11.29](https://github.com/XiaTian-X/YunXia-Agreements/releases/tag/yunxia-license/v2026.11.29) 及五份历史草案或候选；可采用版本见 `project catalog` |
@@ -77,6 +77,8 @@ Agent 可以从初步目标开始梳理立项、比较已有协议、起草条�
 `yunxia` Skill 只负责目标项目：选择确切协议，扫描内容和已有许可，复用已确认事实并补问缺口，按原字节提供协议正文，生成范围声明及必要配套材料，最后增量核验实际目录或 ZIP 交付物。
 
 同一项目可以按代码、文档等范围建立不同采用单元。主体、权限和范围由真实事实确认，观察到的署名、Git 身份或模型调用不自动证明权属。结构通过不等于权属或许可兼容性认证。
+
+Rust 项目可直接扫描 Cargo 清单和锁文件。多语言项目可导入 Cargo metadata、CycloneDX 或 SPDX JSON，按来源核对组件、版本、依赖关系和许可字段。[依赖核对示例](skills/yunxia/references/workflow.md#dependency-evidence)
 
 目前支持经过逐版本登记和测试的 `scope-license-v1` 工作流；收录一份协议不表示已支持自动生成。安装后的 Skill 携带固定目录和资产，无需网络、Git 或两个源码仓库。
 

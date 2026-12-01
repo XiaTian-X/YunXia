@@ -476,13 +476,86 @@ class YunXiaWorkflow(unittest.TestCase):
         self.write('package.json', json.dumps({'dependencies': {'demo': '^1.0'}}))
         self.write('package-lock.json', json.dumps({'packages': {'node_modules/demo': {'version': '1.2', 'license': 'MIT'}}}))
         self.write('requirements.txt', 'sample==1.0\n-r other.txt\n')
-        self.write('Cargo.toml', '[package]\nname="example"\n')
+        self.write('Cargo.toml', '[package]\nname="example"\nversion="0.1.0"\n[dependencies]\nlog="0.4"\n')
         self.write('assets.zip', 'opaque')
         result = self.scan()
-        self.assertEqual(len(result['dependency_hints']), 3)
+        manifests = ('package.json', 'package-lock.json', 'requirements.txt')
+        self.assertCountEqual([h['manifest'] for h in result['dependency_hints'] if h['manifest'] in manifests], manifests)
         reasons = {x['reason'] for x in result['coverage_issues']}
-        self.assertTrue({'requirement_not_parsed', 'unsupported_dependency_manifest', 'container_contents_not_inspected'} <= reasons)
+        self.assertTrue({'requirement_not_parsed', 'container_contents_not_inspected'} <= reasons)
+        self.assertNotIn({'path': 'Cargo.toml', 'reason': 'unsupported_dependency_manifest'}, result['coverage_issues'])
+        report = result['dependency_report']
+        self.assertEqual(report['report_version'], 1)
+        sources = {source['path']: source for source in report['sources']}
+        for path in (*manifests, 'Cargo.toml'):
+            self.assertEqual(sources[path]['sha256'], result['files'][path]['sha256'])
+        self.assertIn('log', {item['name'] for item in sources['Cargo.toml']['components']})
         self.assertFalse(yx.load_state(self.root)['answers'])
+
+    def test_cargo_report_preserves_the_adopted_v3_snapshot_and_retained_notice(self):
+        self.write('Cargo.toml', '[package]\nname="app"\nversion="1.0.0"\n[dependencies]\nlog="0.4"\n')
+        self.write('vendor/NOTICE', 'Original third-party attribution.\n')
+        # Build the previous engine's complete persisted snapshot independently of its parser.
+        files = {}
+        for path, kind in (('Cargo.toml', 'dependency-manifest'), ('src/main.py', 'file'),
+                           ('vendor/NOTICE', 'license-or-notice')):
+            data = (self.root / path).read_bytes()
+            files[path] = {'sha256': yx.digest(data), 'size': len(data), 'kind': kind, 'observations': []}
+        legacy = {'files': files, 'skipped': [], 'dependencies': [],
+                  'coverage_issues': [{'path': 'Cargo.toml', 'reason': 'unsupported_dependency_manifest'}]}
+        legacy_id = 'b32359c1d1b382f2d019204403374e4f9048e2c38783581b52ab8b27e306c0f9'
+        self.assertEqual(self.scan()['snapshot_id'], legacy_id)
+        self.assertEqual(yx.load_state(self.root)['snapshot'], legacy)
+        facts = self.facts(['Cargo.toml', 'src/main.py'])
+        facts['assets'].append({'paths': ['vendor/NOTICE'], 'disposition': 'preserve', 'origin': 'third_party',
+                                'basis': 'Original notice', 'license_files': ['vendor/NOTICE']})
+        facts['adoption'] = {'authorized': True, 'accept_draft': True, 'date': '2026-10-24',
+                             'snapshot_id': legacy_id}
+        self.answer(facts)
+        self.generate('adopt')
+        protected = (yx.STATE, 'THIRD-PARTY.md', 'vendor/NOTICE', 'PROJECT-RIGHTS.md')
+        before = {path: (self.root / path).read_bytes() for path in protected}
+        self.assertNotIn(b'log', before['THIRD-PARTY.md'])
+        for args in (('scan', '--read-only'), ('scan',), ('dependencies',)):
+            response = self.cli(*args)
+            self.assertEqual(response.returncode, 0, response.stdout + response.stderr)
+            result = json.loads(response.stdout)
+            if args[0] == 'scan':
+                self.assertEqual(result['snapshot_id'], legacy_id)
+                result = result['dependency_report']
+            cargo = next(source for source in result['sources'] if source['path'] == 'Cargo.toml')
+            self.assertEqual(cargo['sha256'], files['Cargo.toml']['sha256'])
+            self.assertIn('log', {item['name'] for item in cargo['components']})
+        self.assertTrue(yx.verify_all(self.root)['all_units_ready'])
+        self.assertEqual(before, {path: (self.root / path).read_bytes() for path in protected})
+        with (self.root / 'Cargo.toml').open('a', encoding='utf-8') as manifest:
+            manifest.write('other="1"\n')
+        self.assert_error('SCAN_STALE', yx.verify, self.root)
+
+    def test_read_only_cli_imports_external_report_and_respects_unit_scope(self):
+        self.write('client/Cargo.toml', '[package]\nname="client"\nversion="1.0.0"\n[dependencies]\nlog="0.4"\n')
+        self.write('server/Cargo.toml', '[package]\nname="server"\nversion="1.0.0"\n[dependencies]\nunrelated="2"\n')
+        report_path = Path(self.temp.name) / 'build.cdx.json'
+        report_path.write_bytes(yx.encoded({'bomFormat': 'CycloneDX', 'specVersion': '1.6', 'version': 1,
+            'components': [{'type': 'library', 'name': 'exported-crate', 'version': '3.0',
+                            'bom-ref': 'fixture-crate'}]}))
+        full = self.cli('dependencies', '--input', str(report_path))
+        self.assertEqual(full.returncode, 0, full.stdout + full.stderr)
+        self.assertFalse((self.root / '.yunxia').exists())
+        scoped = self.cli('--unit', 'client', 'scope', '--path', 'client')
+        self.assertEqual(scoped.returncode, 0, scoped.stdout + scoped.stderr)
+        response = self.cli('--unit', 'client', 'dependencies', '--input', str(report_path))
+        self.assertEqual(response.returncode, 0, response.stdout + response.stderr)
+        result = json.loads(response.stdout)
+        self.assertEqual(result['report_version'], 1)
+        sources = {source['sha256']: source for source in result['sources']}
+        cargo_hash = yx.digest((self.root / 'client/Cargo.toml').read_bytes())
+        export_hash = yx.digest(report_path.read_bytes())
+        self.assertEqual(set(sources), {cargo_hash, export_hash})
+        self.assertEqual(sources[cargo_hash]['path'], 'client/Cargo.toml')
+        self.assertIn('exported-crate', {item['name'] for item in sources[export_hash]['components']})
+        self.assertFalse(sources[export_hash]['relationships'])
+        self.assertNotIn(str(self.temp.name), response.stdout)
 
     def test_uninspected_slide_deck_and_pnpm_lock_are_reported(self):
         with zipfile.ZipFile(self.root/'slides.pptx', 'w') as deck:
