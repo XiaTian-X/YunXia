@@ -15,14 +15,14 @@ import re
 import stat
 import sys
 import tomllib
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 import zipfile
 
 from ..catalog import Catalog, reference, validate_reference, default_root
 from ..common import CatalogError, sha256 as digest, json_bytes as encoded, canonical_sha256 as fingerprint
 from ..common import DuplicateJSONKey, parse_json, valid_relative_path, atomic_write, atomic_create, exclusive_guard
 from .. import VERSION
-from ..adapters import valid_alternate_name
+from ..adapters import BRAND_ID, renderer_for, valid_alternate_name
 
 STATE_VERSION = 3
 UNIT = 'main'
@@ -41,7 +41,7 @@ YUNXIA_TEMP_PREFIXES = ('.yunxia-write-', '.yunxia-stage-', '.yunxia-build-', '.
 SECRET_PATTERNS = ('.env*', '*.pem', '*.key', '*.p12', '*.pfx', '*.jks', '*.keystore',
                    'id_rsa', 'id_ecdsa', 'id_ed25519', '.npmrc', '.pypirc', '.netrc',
                    'credentials.json', 'credentials-*.json', 'client_secret*.json', 'service-account*.json')
-OUTPUT_NAMES = {'LICENSE.txt', 'LICENSE.md', 'PROJECT-RIGHTS.md', 'THIRD-PARTY.md', 'AI-USAGE.md'}
+OUTPUT_NAMES = {'LICENSE.txt', 'LICENSE.md', 'BASE-LICENSE.md', 'PROJECT-RIGHTS.md', 'THIRD-PARTY.md', 'AI-USAGE.md'}
 MAX_FILE = 64 * 1024 * 1024
 MAX_TEXT = 2 * 1024 * 1024
 MAX_FILES = 20000
@@ -152,6 +152,11 @@ def output_path(rel):
     return name in OUTPUT_NAMES or valid_alternate_name(name)
 
 
+def license_output(rel):
+    name = PurePosixPath(rel).name
+    return name.startswith('LICENSE') or name == 'BASE-LICENSE.md'
+
+
 def catalog():
     root = default_root()
     if (root/'sources.lock.json').is_file():
@@ -167,7 +172,8 @@ def selected(state, capability=None):
     if ref is None:
         raise WorkflowError('AGREEMENT_NOT_SELECTED')
     entry = catalog().resolve(ref)
-    if capability and (capability not in entry['capabilities'] or entry.get('renderer') != 'scope-license-v1' or entry['kind'] != 'license'):
+    if capability and (capability not in entry['capabilities'] or entry.get('renderer') != renderer_for(ref['agreement_id'])
+                       or entry['kind'] != 'license'):
         raise WorkflowError('UNSUPPORTED_AGREEMENT_WORKFLOW')
     return entry
 
@@ -176,7 +182,12 @@ def adoption_valid(state):
     a = state.get('adoption', {})
     return (state.get('selected_agreement') is not None and a.get('agreement') == state['selected_agreement']
             and a.get('snapshot_id') == fingerprint(state['snapshot']) and a.get('context_id') == context_id(state)
+            and ('version_choice' not in a or a.get('grant_scope') == grant_scope(state))
             and (a.get('accept_draft') is True or selected(state)['status'] == 'released'))
+
+
+def is_brand(state):
+    return (state.get('selected_agreement') or {}).get('agreement_id') == BRAND_ID
 
 
 @contextmanager
@@ -232,7 +243,7 @@ def restore(root):
             raise WorkflowError('INVALID_JOURNAL') from None
         modes = 'before_mode' in item
         before_mode, after_mode = item.get('before_mode'), item.get('after_mode')
-        if after is None and (before is None or not modes or not PurePosixPath(rel).name.startswith('LICENSE')):
+        if after is None and (before is None or not modes or not license_output(rel)):
             raise WorkflowError('INVALID_JOURNAL')
         if modes:
             valid_before = before_mode is None if before is None else valid_mode(before_mode)
@@ -471,6 +482,15 @@ def validate_state(state):
                 raise WorkflowError('INVALID_STATE')
     if state['profile'].get('public_ai_statement') is not None and not nonempty(state['profile']['public_ai_statement']):
         raise WorkflowError('INVALID_STATE')
+    if 'brand_mark' in state['profile']:
+        from ..adapters import brand_mark
+        proof = state['profile'].get('brand_mark_confirmation')
+        if not is_brand(state) or not isinstance(proof, dict) or not all(nonempty(proof.get(k)) for k in ('confirmed_by', 'basis')):
+            raise WorkflowError('INVALID_STATE')
+        try:
+            brand_mark.validate(state['profile']['brand_mark'])
+        except ValueError:
+            raise WorkflowError('INVALID_STATE') from None
     for rel, answer in state['answers'].items():
         relative(rel)
         if not isinstance(answer, dict) or not isinstance(answer.get('sha256'), str) or answer.get('disposition') not in ('selected', 'preserve', 'exclude', 'pending') or not isinstance(answer.get('notice_hashes'), dict):
@@ -496,7 +516,7 @@ def validate_state(state):
         validate_reference(generation['agreement'])
         adapter = generation.get('adapter')
         if (not isinstance(adapter, dict) or set(adapter) != {'id', 'tool_version', 'sha256'}
-                or adapter['id'] != 'scope-license-v1' or not nonempty(adapter['tool_version'])
+                or adapter['id'] != renderer_for(generation['agreement']['agreement_id']) or not nonempty(adapter['tool_version'])
                 or not isinstance(adapter['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', adapter['sha256'])):
             raise WorkflowError('INVALID_STATE')
         prefix = DRAFT_BASE if mode == 'draft' else OUTPUT_BASE
@@ -510,6 +530,11 @@ def validate_state(state):
         if not isinstance(value, dict) or value.get('authorized') is not True or type(value.get('accept_draft')) is not bool or not all(nonempty(value.get(k)) for k in ('date', 'snapshot_id', 'context_id')):
             raise WorkflowError('INVALID_STATE')
         validate_reference(value.get('agreement'))
+        if 'version_choice' in value:
+            from .version_choice import validate_shape
+            validate_shape(value['version_choice'])
+            if not re.fullmatch(r'[0-9a-f]{64}', str(value.get('grant_scope', ''))):
+                raise WorkflowError('INVALID_STATE')
     if state['snapshot'] is None and (state['answers'] or state['generations'] or state.get('adoption')):
         raise WorkflowError('INVALID_STATE')
     return state
@@ -521,12 +546,51 @@ def select_agreement(root, agreement_id, version):
     ref = reference(entry)
     changed = state['selected_agreement'] != ref
     if changed:
+        # A mark declaration and a code/content grant describe different rights.
+        if (state['selected_agreement'] and is_brand(state) != (agreement_id == BRAND_ID)
+                and ('brand_mark' in state['profile'] or state.get('adoption')
+                     or any(a['disposition'] == 'selected' for a in state['answers'].values()))):
+            raise WorkflowError('SEPARATE_BRAND_UNIT_REQUIRED')
         state['history'].append({'event': 'agreement_selection', 'at': now(),
                                  'previous': state['selected_agreement'], 'selected': ref})
         state['selected_agreement'] = ref
         transaction(root, {STATE: encoded(state)}, expected={STATE: before})
     return {'selected_agreement': ref, 'changed': changed, 'capabilities': entry['capabilities'],
             'adoption_valid': adoption_valid(state) if state['snapshot'] is not None else False}
+
+
+def updates(root):
+    """Compare a recorded grant, never silently promote a pending selection to a grant."""
+    from .version_choice import describe
+    state = load_state(root)
+    adoption = state.get('adoption', {})
+    ref = adoption.get('agreement') or state['selected_agreement']
+    if not ref:
+        raise WorkflowError('AGREEMENT_NOT_SELECTED')
+    result = describe(catalog(), ref, adoption.get('version_choice'))
+    # A policy alone cannot prove that current materials match the recorded grant.
+    if not adoption:
+        material = 'not_confirmed'
+    elif state['selected_agreement'] != ref:
+        material = 'selection_pending'
+    elif 'adopt' not in state['generations']:
+        material = 'not_generated'
+    elif scan_tree(root, state) != state['snapshot']:
+        material = 'rescan_required'
+    else:
+        verification = _verify_recorded_generation(root, state, 'adopt')
+        material = 'verified' if verification['structure_valid'] else 'review_required'
+    current = material == 'verified'
+    if not current:
+        result['policy_status'] = 'review_required'
+        for item in result['updates'] + result['alternatives']:
+            if item.get('authorization') == 'within_declared_policy':
+                item['authorization'] = 'review_required'
+    return {**result, 'recorded_adoption': bool(adoption), 'current_scope_confirmed': current,
+            'materials': material, 'adoption_date': adoption.get('date'),
+            'version_choice': adoption.get('version_choice'),
+            'pending_selection': state['selected_agreement'] if state['selected_agreement'] != ref else None,
+            'written': False, 'legal_assessment': 'not_performed'}
 
 
 def is_license(path):
@@ -772,8 +836,24 @@ def scope_overlaps(root, state, paths=None):
 
 
 def context_id(state):
-    return fingerprint({'answers': {p: active_answer(state, p) for p in state['snapshot']['files']},
-                        'profile': state['profile'], 'agreement': state.get('selected_agreement')})
+    context = {'answers': {p: active_answer(state, p) for p in state['snapshot']['files']},
+               'profile': state['profile'], 'agreement': state.get('selected_agreement')}
+    # Keep the old format-3 digest for projects without an explicit policy.
+    if 'version_choice' in state.get('adoption', {}):
+        context['version_choice'] = state['adoption']['version_choice']
+    return fingerprint(context)
+
+
+def grant_scope(state):
+    """Keep a later edition from expanding the recorded grant or its audience."""
+    selected_files = {}
+    for path, item in state['snapshot']['files'].items():
+        fact = active_answer(state, path)
+        if fact.get('disposition') == 'selected':
+            selected_files[path] = [item['sha256'], fact.get('public_notice')]
+    return fingerprint({'identity': state['profile'].get('identity'), 'files': selected_files,
+                        'delivery': state['profile'].get('delivery'),
+                        'brand_mark': state['profile'].get('brand_mark')})
 
 
 def blockers(state):
@@ -790,6 +870,9 @@ def blockers(state):
     covered = [p for p in state['snapshot']['files'] if active_answer(state, p).get('disposition') == 'selected']
     if not covered:
         result.append({'code': 'NO_CONFIRMED_SCOPE', 'paths': []})
+    if is_brand(state):
+        from ..adapters import brand_mark
+        result.extend(brand_mark.blockers(state, active_answer))
     for rel in state['snapshot']['files']:
         answer = active_answer(state, rel)
         for notice, expected in answer.get('notice_hashes', {}).items():
@@ -811,6 +894,10 @@ def questions(root):
     deferred = []
     deferred_keys = {'IDENTITY_MISSING': 'identity', 'DELIVERY_MISSING': 'delivery'}
     labels = {'AGREEMENT_NOT_SELECTED': '本次选择哪份协议、确切版本？请先查看catalog并明确选择。',
+              'BRAND_MARK_MISSING': '请按图样提供素材版本、变体、所指对象、来源和允许的用途。',
+              'BRAND_MARK_STALE': '图样字节已变更，请重新核实对应素材及使用范围。',
+              'BRAND_MARK_UNSELECTED': '图样与本次选中范围不一致，请核对并更新完整图样清单。',
+              'BRAND_MARK_INVALID': '请核实图样清单的必填项、来源和授权限制。',
               'IDENTITY_MISSING': '项目名称、许可人及其身份是什么？如有指定的公开署名，请按原写法提供。',
               'DELIVERY_MISSING': '这次向谁交付哪些形式的内容？',
               'ASSET_FACTS_MISSING_OR_STALE': '这些文件的来源及拟用许可范围是什么？可分别保留原许可、排除或保持待核。',
@@ -836,7 +923,12 @@ def questions(root):
         if state.get('deferred', {}).get('adoption'):
             deferred.append({'code': 'ADOPTION_NOT_CONFIRMED', 'paths': []})
         else:
-            prompts.append({'id': 'ADOPTION_NOT_CONFIRMED', 'question': '是否已明确授权按所列范围采用所选协议的确切版本和摘要？沿用已有明确任务授权；缺失时才询问采用行为和实际日期。', 'paths': [], 'unknown_allowed': True})
+            prompt = '是否已明确授权按所列范围采用所选协议的确切版本和摘要？复用已有授权，仅补问缺失的决定和日期。'
+            if state.get('adoption', {}).get('version_choice', {}).get('policy') == 'follow':
+                prompt = '本次是否在原声明允许的范围内选版？核对原基准、日期和用途，保留原声明。'
+            elif state['selected_agreement']['agreement_id'] in ('yunxia-license', BRAND_ID):
+                prompt += '有效授权未明示跟随时，按固定版本办理。'
+            prompts.append({'id': 'ADOPTION_NOT_CONFIRMED', 'question': prompt, 'paths': [], 'unknown_allowed': True})
     return {'questions': prompts[:3], 'remaining_question_groups': max(0, len(prompts) - 3),
             'blockers': issues, 'deferred': deferred, 'snapshot_id': fingerprint(state['snapshot']),
             'selected_agreement': state['selected_agreement'],
@@ -857,7 +949,7 @@ def valid_profile_fields(key, value):
 def answer(root, payload):
     state, before = load_state_with_bytes(root)
     require_snapshot(root, state)
-    allowed = {'confirmed_by', 'basis', 'identity', 'delivery', 'assets', 'adoption', 'public_ai_statement', 'defer'}
+    allowed = {'confirmed_by', 'basis', 'identity', 'delivery', 'assets', 'adoption', 'public_ai_statement', 'defer', 'brand_mark'}
     if not isinstance(payload, dict) or set(payload) - allowed or not all(nonempty(payload.get(k)) for k in ('confirmed_by', 'basis')):
         raise WorkflowError('ANSWER_FORMAT')
     original = encoded(state)
@@ -867,6 +959,25 @@ def answer(root, payload):
         raise WorkflowError('ANSWER_FORMAT')
     for key in defer:
         state.setdefault('deferred', {})[key] = confirmation
+    if ('brand_mark' in state['profile'] and 'identity' in payload and 'brand_mark' not in payload
+            and isinstance(payload['identity'], dict)
+            and any(payload['identity'].get(k) != state['profile'].get('identity', {}).get(k)
+                    for k in PROFILE_FIELDS['identity'])):
+        raise WorkflowError('BRAND_MARK_RECONFIRM_REQUIRED')
+    if 'brand_mark' in payload:
+        from ..adapters import brand_mark
+        if not is_brand(state):
+            raise WorkflowError('BRAND_MARK_AGREEMENT_REQUIRED')
+        try:
+            brand_mark.validate(payload['brand_mark'])
+        except ValueError:
+            raise WorkflowError('BRAND_MARK_INVALID') from None
+        profile = state['profile']
+        if 'brand_mark' in profile and (profile['brand_mark'] != payload['brand_mark']
+                                        or profile['brand_mark_confirmation'] != confirmation):
+            state['history'].append({'event': 'superseded_profile', 'field': 'brand_mark', 'at': now(),
+                                     'value': profile['brand_mark'], 'confirmation': profile['brand_mark_confirmation']})
+        profile.update(brand_mark=payload['brand_mark'], brand_mark_confirmation=confirmation)
     for key in PROFILE_FIELDS:
         if key in payload:
             obj = payload[key]
@@ -944,7 +1055,8 @@ def answer(root, payload):
         raise WorkflowError('ADOPTION_SCOPE_OVERLAP', overlaps)
     if 'adoption' in payload:
         obj = payload['adoption']
-        if not isinstance(obj, dict) or set(obj) != {'authorized', 'accept_draft', 'date', 'snapshot_id', 'agreement'} or obj['authorized'] is not True or type(obj['accept_draft']) is not bool:
+        if (not isinstance(obj, dict) or set(obj) - {'version_choice', 'confirm_new_scope'} != {'authorized', 'accept_draft', 'date', 'snapshot_id', 'agreement'}
+                or obj['authorized'] is not True or type(obj['accept_draft']) is not bool):
             raise WorkflowError('ADOPTION_FORMAT')
         validate_reference(obj['agreement'])
         entry = selected(state, 'adopt')
@@ -953,7 +1065,7 @@ def answer(root, payload):
         if obj['agreement'] != state['selected_agreement']:
             raise WorkflowError('ADOPTION_AGREEMENT_MISMATCH')
         try:
-            date.fromisoformat(obj['date'])
+            adoption_day = date.fromisoformat(obj['date'])
         except (ValueError, TypeError):
             raise WorkflowError('ADOPTION_DATE_REQUIRED') from None
         if obj['snapshot_id'] != fingerprint(state['snapshot']):
@@ -961,7 +1073,41 @@ def answer(root, payload):
         pending = blockers(state)
         if pending:
             raise WorkflowError('ADOPTION_BLOCKED', sorted({p for issue in pending for p in issue['paths']}))
-        value = dict(obj, context_id=context_id(state), confirmation=confirmation)
+        previous = state.get('adoption', {})
+        if 'version_choice' in previous and 'version_choice' not in obj:
+            raise WorkflowError('VERSION_CHOICE_REQUIRED')
+        value = dict(obj, confirmation=confirmation)
+        confirm_new = value.pop('confirm_new_scope', False)
+        if type(confirm_new) is not bool or (confirm_new and 'version_choice' not in obj):
+            raise WorkflowError('ADOPTION_FORMAT')
+        base_day = None
+        if 'version_choice' in obj:
+            from . import version_choice
+            choice = obj['version_choice']
+            version_choice.validate_shape(choice)
+            proof = version_choice.validate(choice, obj['agreement'], catalog())
+            base_day = proof['base']['beijing_day']
+            value['grant_scope'] = grant_scope(state)
+            original = previous.get('version_choice', {})
+            at_base = choice['base'] == obj['agreement']
+            if not at_base:
+                # Selecting an edition never replaces the original declaration.
+                if (confirm_new or original != choice or date.fromisoformat(previous['date']) != adoption_day
+                        or previous.get('grant_scope') != value['grant_scope']):
+                    raise WorkflowError('ORIGINAL_GRANT_REQUIRED')
+                value['date'] = previous['date']
+            elif (original.get('policy') == 'follow' and not confirm_new
+                  and previous.get('grant_scope') != value['grant_scope']):
+                # A different date spelling or edited statement is not scope approval.
+                raise WorkflowError('ORIGINAL_GRANT_REQUIRED')
+        elif entry['status'] == 'released' and entry['agreement_id'] in ('yunxia-license', BRAND_ID):
+            from .. import calendar_versions
+            timestamp = entry['publication']['receipt'].get('delivered_at')
+            if timestamp:
+                base_day = calendar_versions.day(calendar_versions.instant(timestamp))
+        if base_day and adoption_day.isoformat().replace('-', '.') < base_day:
+            raise WorkflowError('ADOPTION_PREDATES_RELEASE')
+        value['context_id'] = context_id(dict(state, adoption=value))
         if state.get('adoption') != value:
             if state.get('adoption'):
                 state['history'].append({'event': 'superseded_adoption', 'value': state['adoption'], 'at': now()})
@@ -1010,10 +1156,16 @@ def render(root, state, mode):
     return scope_render(sys.modules[__name__], root, state, mode)
 
 
-def adapter_binding():
+def adapter_binding(agreement):
     from ..adapters import scope_license
-    return {'id': 'scope-license-v1', 'tool_version': VERSION,
-            'sha256': digest(Path(scope_license.__file__).read_bytes())}
+    from . import version_choice
+    renderer = renderer_for(agreement['agreement_id'])
+    modules = [scope_license, version_choice]
+    if renderer == 'brand-mark-v1':
+        from ..adapters import brand_mark
+        modules.append(brand_mark)
+    implementation = {m.__name__: digest(Path(m.__file__).read_bytes()) for m in modules}
+    return {'id': renderer, 'tool_version': VERSION, 'sha256': fingerprint(implementation)}
 
 
 def generate(root, mode='draft', write=False):
@@ -1029,8 +1181,7 @@ def generate(root, mode='draft', write=False):
     outputs = render(root, state, mode)
     previous = state['generations'].get(mode, {}).get('files', {})
     body = next(PurePosixPath(rel) for rel in outputs if PurePosixPath(rel).name.startswith('LICENSE'))
-    retired = {rel for rel in previous if PurePosixPath(rel).name.startswith('LICENSE')
-               and PurePosixPath(rel).suffix != body.suffix}
+    retired = {rel for rel in previous if rel not in outputs and license_output(rel)}
     # A formerly recorded source or notice can still belong to the project.
     remove = retired - state['snapshot']['files'].keys() - state['answers'].keys()
     plan, conflicts = [], []
@@ -1047,7 +1198,8 @@ def generate(root, mode='draft', write=False):
         before = before_images[rel] if rel in before_images else current_bytes(root, rel)
         before_images[rel] = before
         expected = previous.get(rel)
-        unowned_license = (rel == str(body) and before is not None and expected is None
+        unowned_license = ((rel == str(body) or PurePosixPath(rel).name == 'BASE-LICENSE.md')
+                           and before is not None and expected is None
                            and state['managed_outputs'].get(rel) != digest(before))
         if unowned_license or (before is not None and before != content and (expected is None or digest(before) != expected)):
             conflicts.append(rel)
@@ -1056,6 +1208,8 @@ def generate(root, mode='draft', write=False):
     for rel in sorted(remove):
         plan.append({'path': rel, 'action': 'remove', 'before_sha256': previous[rel], 'after_sha256': None})
     conflicts = sorted(set(conflicts))
+    if mode == 'adopt':
+        _check_follow_links(root, state, plan)
     if write and conflicts:
         raise WorkflowError('MANUAL_EDIT_CONFLICT', conflicts)
     if write:
@@ -1063,7 +1217,7 @@ def generate(root, mode='draft', write=False):
         generation = {'files': {p: digest(v) for p, v in outputs.items()},
                       'snapshot_id': fingerprint(state['snapshot']), 'context_id': context_id(state),
                       'tool_version': VERSION, 'license_sha256': state['selected_agreement']['sha256'],
-                      'agreement': dict(state['selected_agreement']), 'adapter': adapter_binding()}
+                      'agreement': dict(state['selected_agreement']), 'adapter': adapter_binding(state['selected_agreement'])}
         if mode == 'adopt':
             generation['adoption_date'] = state['adoption']['date']
         previous_generation = state['generations'].get(mode)
@@ -1187,6 +1341,14 @@ def _verify_recorded_generation(root, state, mode, artifact=None, prefix=''):
                 issues.append({'code': 'GENERATION_STALE', 'paths': [rel]})
     if mode == 'adopt':
         issues.extend(blockers(state))
+        choice = state.get('adoption', {}).get('version_choice')
+        if choice:
+            if state['adoption'].get('grant_scope') != grant_scope(state):
+                issues.append({'code': 'ORIGINAL_GRANT_SCOPE_CHANGED', 'paths': []})
+            if choice['base'] != generation['agreement']:
+                base_path = OUTPUT_BASE + 'BASE-LICENSE.md'
+                if generation['files'].get(base_path) != choice['base']['sha256']:
+                    issues.append({'code': 'BASE_LICENSE_MISMATCH', 'paths': [base_path]})
         overlaps = scope_overlaps(root, state)
         if overlaps:
             issues.append({'code': 'ADOPTION_SCOPE_OVERLAP', 'paths': overlaps})
@@ -1220,7 +1382,7 @@ def _verify_recorded_generation(root, state, mode, artifact=None, prefix=''):
             'agreement': state['selected_agreement'],
             'artifact_checked': artifact is not None, 'legal_assessment': 'not_performed', 'limit': LEGAL_LIMIT,
             'adapter': generation['adapter'],
-            'adapter_update_available': generation['adapter'] != adapter_binding()}
+            'adapter_update_available': generation['adapter'] != adapter_binding(state['selected_agreement'])}
 
 
 def _readme_refresh_pending(root, state, path, content):
@@ -1236,6 +1398,39 @@ def _readme_refresh_pending(root, state, path, content):
         if observed == snapshot:
             return True
     raise WorkflowError('SCAN_STALE')
+
+
+def _followed_readme(state, path):
+    # The unit may already be planning a different selection. Its recorded
+    # exercise of the option still protects the originally selected bytes.
+    adoption = state.get('adoption', {})
+    choice = adoption.get('version_choice')
+    return bool(choice and choice['base'] != adoption['agreement']
+                and active_answer(state, path).get('disposition') == 'selected')
+
+
+def _check_follow_links(root, state, plan):
+    """Do not retire or repoint a license cited by a README we cannot rewrite."""
+    affected = {item['path'] for item in plan if item['action'] in ('update', 'remove')
+                and license_output(item['path'])}
+    if not affected:
+        return
+    for unit in [state, *other_states(root)]:
+        for path in (unit.get('snapshot') or {}).get('files', {}):
+            doc = PurePosixPath(path)
+            if not re.fullmatch(r'README(?:[._-][\w-]+)*\.md', doc.name, re.I) or not _followed_readme(unit, path):
+                continue
+            content = current_bytes(root, path)
+            if content is None:
+                raise WorkflowError('SCAN_STALE', [path])
+            text = unquote(content.decode('utf-8', errors='replace'))
+            # Inline Markdown, reference definitions and HTML hrefs, including
+            # named-unit paths relative to a localized README.
+            for match in re.finditer(r"""(?:\]\(\s*|^\s*\[[^\]]+\]:\s*|\bhref\s*=\s*["']?)<?([^\s<>"')?#]+)""",
+                                     text, re.I | re.M):
+                target = posixpath.normpath(posixpath.join(str(doc.parent), match[1]))
+                if target in affected:
+                    raise WorkflowError('README_ORIGINAL_GRANT_REQUIRED', [path, target])
 
 
 def readme_notice(root, mode, language, scope_text, path='README.md', heading=None, after=None, write=False):
@@ -1294,6 +1489,24 @@ def readme_notice(root, mode, language, scope_text, path='README.md', heading=No
     else:
         summary = f'{lead}{name} (`{version}`) for {scope}.'
 
+    choice = state.get('adoption', {}).get('version_choice')
+    if mode == 'adopt' and choice and choice['policy'] == 'follow':
+        base_version = choice['base']['version']
+        if choice['base'] != state['selected_agreement']:
+            links['base'] = quote(posixpath.relpath(OUTPUT_BASE + 'BASE-LICENSE.md', start=readme.parent.as_posix()))
+            if language == 'zh':
+                summary = (f'{lead}《{name}》[基准版 `{base_version}`]({links["base"]})，适用范围为{scope}。'
+                           f'本次交付选用 [`{version}` 全文]({links["license"]})。[授权范围]({links["rights"]})')
+            else:
+                summary = (f'{lead}{name} [base version `{base_version}`]({links["base"]}) for {scope}. '
+                           f'This delivery uses [version `{version}`]({links["license"]}). [License scope]({links["rights"]})')
+        if language == 'zh':
+            summary += ' 可在声明范围内选择基准版或同一协议的后续正式版。'
+        else:
+            summary += ' The grant permits the base version or a later official version of the same license within the stated scope.'
+    if agreement['renderer'] == 'brand-mark-v1':
+        from ..adapters import brand_mark
+        summary += ' ' + ' '.join(brand_mark.readme_lines(state, mode, language))
     result = {'path': path, 'mode': mode, 'summary': summary, 'links': links, 'written': False}
     if mode == 'draft' and 'adopt' in state['generations']:
         # A prospective change must not replace the unit's existing adoption.
@@ -1308,6 +1521,9 @@ def readme_notice(root, mode, language, scope_text, path='README.md', heading=No
             raise WorkflowError('SCAN_STALE', [path]) from None
         return {**result, 'error': str(error), 'paths': [path], 'structure_valid': False}
     changed = updated != text
+    if changed and any(_followed_readme(unit, path) for unit in [state, *other_states(root)]):
+        # Editing the README itself would alter a file covered only by the original grant.
+        return {**result, 'error': 'README_ORIGINAL_GRANT_REQUIRED', 'paths': [path], 'structure_valid': False}
     if pending and changed:
         raise WorkflowError('SCAN_STALE', [path])
     if changed and not write:
@@ -1388,6 +1604,7 @@ def main(argv=None):
     parser.add_argument('--root', type=Path, help='目标项目根目录；catalog命令可省略')
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('catalog')
+    sub.add_parser('updates', help='只读比较随包收录的正式版和原选版声明')
     cmd = sub.add_parser('select')
     cmd.add_argument('--agreement', required=True)
     cmd.add_argument('--version', required=True)
@@ -1439,6 +1656,8 @@ def main(argv=None):
                 return set_scope(root, args.path)
             if args.command == 'units':
                 return list_units(root)
+            if args.command == 'updates':
+                return updates(root)
             if args.command == 'select':
                 return select_agreement(root, args.agreement, args.version)
             if args.command == 'scan':

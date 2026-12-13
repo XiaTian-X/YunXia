@@ -70,6 +70,8 @@ python3 -B tooling/yunxia.py source pin --id YunXia-Agreements --commit FULL_COM
 
 `FULL_COMMIT` 替换为已核对的完整提交，不用分支名或 latest。`pin` 校验后才更新锁，只接受原固定提交的后续历史，拒绝倒退或无关历史。检查返回的新增版本、状态和推荐变化，以及锁文件差异和适配影响，再运行相关测试和 `make check`。来源更新不自动新增适配，不修改旧项目的采用引用，也不创建协议发布。正式版本的目录快照应包含完成回执；历史草案保持原草案身份。
 
+同一协议仓首次收录另一种协议时，在含该协议的固定提交验证通过后，单独把协议 ID 加入对应来源的 `agreements` 列表。`source pin` 只更新提交，保留已选 ID。运行 `python3 -B tooling/yunxia.py project catalog` 核对实际纳入的版本、状态和可用操作。新增协议也要核对各版指南、模板、版本说明和审阅依赖，并同步[随包声明](../skills/yunxia/NOTICES.md)。
+
 ## 依赖解析的实施与验收
 
 项目采用引擎从扫描范围读取声明和锁文件。包管理器解析出的关系、已安装环境的清单以及产物 SBOM 都可以作为单独来源引入。实现每种格式时先列出支持的版本、组件标识、能读到的关系和缺失值的语义，再用相应工具生成的样例核对。用户侧入口和具体版本见[依赖证据与支持格式](../skills/yunxia/references/workflow.md#dependency-evidence)。
@@ -110,14 +112,22 @@ Node 和 Python 的锁文件另有两项原生对照。CI 在临时目录安装�
 
 ## 适配与构建
 
-适配规则及支持登记保留在 `tooling/src/yunxia/adapters/`。新增支持先确认既有工作流适合协议的实际要求，再登记确切引用并补充真实输入/输出测试：
+适配规则及支持登记保留在 `tooling/src/yunxia/adapters/`。新增支持时先确认工作流适合该协议，再登记确切引用并补充真实输入和输出测试。命令中的 `AGREEMENT` 和 `VERSION` 分别替换为协议 ID 和确切版本。
 
 ```bash
 python3 -B tooling/yunxia.py adapter --agreement AGREEMENT --version VERSION --output-name LICENSE.example-1.md
 make build
 ```
 
-上例对应固定正文为 Markdown 的版本。为纯文本版本登记适配时使用 `.txt`。项目已有主许可证时，适配器使用登记的备用文件名保留所选版本的正文及格式。
+上例对应固定正文为 Markdown 的版本。为纯文本版本登记适配时使用 `.txt`。项目已有主许可证时，适配器使用登记的备用文件名保留所选版本的正文及格式。不同协议可能同日发版，备用名应能区分协议及版本。
+
+`adapter` 按协议 ID 选用实现。宽松许可使用 `scope-license-v1`。标识许可 `yunxia-brand-mark-display-license` 使用 `brand-mark-v1`，另核图样与素材版本、用途及公开标注。[品牌标识输入与示例](../skills/yunxia/references/brand-mark.md)
+
+新增支持后，分别核对源码目录和独立包的 `project catalog`。在临时示例项目中检查以下行为。
+
+- 旧项目先运行 `project --root <项目绝对路径> updates`。核对版本说明与材料差异，确认检查前后采用记录和生成物不变。未明示跟随的授权不自动增加选择权。
+- 以真实登记的正式版本生成采用材料，逐字节比对正文。分别测试固定版本、明示跟随、既有主许可和多单元交付。使用隔离夹具构造未来版、同日交付和缺失回执等场景，保留真实登记原文。
+- 标识图样内容或授权范围变化时，旧快照须失效。核对标识声明、README 摘要及实际交付物，确认软件和标识的授权边界清楚。
 
 元数据不能注入可执行代码。其他工作流须实现和验证后接入；收录或登记支持不改变协议发布状态。协议版本、工具版本、构建目录快照和项目状态格式分别管理；项目状态格式仍为 3，三字段引用不变。
 

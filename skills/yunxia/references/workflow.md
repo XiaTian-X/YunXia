@@ -6,15 +6,40 @@
 python3 -B ENGINE project catalog
 python3 -B ENGINE project --root /project scan --read-only
 python3 -B ENGINE project --root /project scan
-python3 -B ENGINE project --root /project select --agreement yunxia-license --version 2026.11.29
+python3 -B ENGINE project --root /project select --agreement yunxia-license --version 2026.12.12
 python3 -B ENGINE project --root /project questions
 python3 -B ENGINE project --root /project answer --input /private/answers.json
 python3 -B ENGINE project --root /project generate --mode draft --write
+python3 -B ENGINE project --root /project generate --mode adopt
 python3 -B ENGINE project --root /project generate --mode adopt --write
 python3 -B ENGINE project --root /project verify --artifact /delivery/project.zip
 ```
 
 命令返回 JSON。退出码 0 表示该命令完成，2 表示结构或业务条件不满足；IO 错误可能为 1。预览不写材料。回答输入放在 `.yunxia/` 或项目外私有临时目录，避免被扫描成项目资产。
+
+首次办理请先核对 `catalog` 中的协议、版本和能力。对已经采用的项目，优先[检查更新](#updates)，避免提前改变当前选择。标识图样按[品牌标识声明](brand-mark.md)填写专用信息。
+
+<a id="updates"></a>
+
+## 只读检查更新
+
+```bash
+python3 -B ENGINE project --root /project updates
+python3 -B ENGINE project --root /project --unit marks updates
+```
+
+按单元运行其中一条命令。只要求查更新时，到这里报告结果即可。它不联网、不写入项目、不更换版本。离线快照可能缺少后来发布或撤回的版本。运行 `project catalog` 查清随包目录的边界。没有选过协议时，先核对已有声明，不能用目录中日期最近的一版替代。
+
+- `selected` 是记录中的实选版本，有采用记录时优先读取该记录。`pending_selection` 为尚待确认的不同选择。`base` 是原授权的基准版。`adoption_date` 和 `version_choice` 返回已记录的日期和明示选版声明，便于核实后沿用。核对 `recorded_adoption` 和 `materials`，区分仅作选择、尚未生成、材料需要重扫及已核对的声明。
+- `updates` 列出比实选版晚的正式版，`alternatives` 可列出回选基准版等其他选项。逐项阅读 `notes`、`changed_files`、交付依据和适配能力。摘要变化只说明字节不同。核对两版的实际影响，告诉用户哪些授权需要补充。
+- `separate_authorization_required` 表示已有固定授权不提供这次换版依据。`within_declared_policy` 表示版本符合已记录的明示跟随条件，仍需核实实际用途及原声明。`review_required` 或 `blocked` 中的问题需先核清。证据不足时保留原记录。
+
+## 办理一次换版
+
+1. 保留原声明、既有许可和交付记录，确认哪些内容需要换版。只更新安装包、查询更新或出现推荐版本均不会改变授权。旧版 `2026.11.29` 宽松许可和 `2026.11.30` 标识许可不含跟随后续版本的选项。
+2. 有权主体另行授权时，核对实际日期和范围。行使原选版权时，按原声明保留基准、日期及用途。两版须属于同一协议，且都有正式发布回执。以回执 `delivered_at` 的北京时间日期比较，后续版须严格晚于基准版。首次采用日期按北京时间填写，同日的先后顺序另按实际交付时间核实。
+3. 在已获准操作的单元执行 `scan` 和 `select`，明确写出实选版本，再运行 `questions` 和 `answer`。旧选择及生成记录保留在私有历史中。仅改选择不会改写已公开的文件。没有新决定时不要先切换版本。
+4. 预览 `generate --mode adopt`。检查替换、移除的路径和人工编辑冲突，确认后加 `--write`。核查[README 的许可入口](#readme-license)，重扫并同步受影响的声明，最后运行 `verify`、`verify-all` 及实际交付物核验。原正文和声明的私有归档不能替代接收者需要的文件。
 
 <a id="dependency-evidence"></a>
 
@@ -92,7 +117,7 @@ python3 -B ENGINE project --root /project dependencies --input /reports/android.
   },
   "delivery": {"audience": "实际接收者", "description": "实际交付方式"},
   "assets": [{"paths": ["src/main.py"], "disposition": "selected", "origin": "human", "basis": "实际来源依据"}],
-  "adoption": {"authorized": true, "accept_draft": false, "date": "2026-11-29", "snapshot_id": "使用scan返回的值", "agreement": {"agreement_id": "yunxia-license", "version": "2026.11.29", "sha256": "使用catalog返回的完整摘要"}}
+  "adoption": {"authorized": true, "accept_draft": false, "date": "2026-12-12", "snapshot_id": "使用scan返回的值", "agreement": {"agreement_id": "yunxia-license", "version": "2026.12.12", "sha256": "c58c3cd1ae0ab10ee31dc8df7ca03c772d738b65a4d17c69ef84f5e4357be6c7"}}
 }
 ```
 
@@ -103,6 +128,29 @@ python3 -B ENGINE project --root /project dependencies --input /reports/android.
 示例中的占位值按实际回答替换。资产 origin 可为 human、ai、mixed、third_party、unknown；disposition 可为 selected、preserve、exclude、pending。unknown 不能直接确认 selected。混合文件可以在 selected 项的 `public_notice` 中列明选入的段落、应保留的来源署名及例外。生成的 `PROJECT-RIGHTS.md` 按文件展示这段公开说明。preserve 需要 `license_files` 指向扫描范围内的原声明，可附 `public_notice`。现有许可证或署名文件改授需要明确 `replace_existing_license: true`，不能从普通扫描推定。身份、交付和来源事实按实际情况提供，不要求把每个字段都一次补齐。
 
 `public_ai_statement`仅用于已经确认可以公开的摘要；内部basis不进入公开材料。`defer: ["identity", "delivery", "adoption"]`表示未知或暂缓，没有授权效果。采用引用与scan快照必须匹配。正式版可使用accept_draft=false；草案需真实接受其草案状态。
+
+### 明示选版
+
+新采用未明示跟随时，按确切固定版本办理，省略 `adoption.version_choice`。明示策略时，在 `adoption` 内加入下列结构。此处仅为虚构样例，`statement` 必须换成原许可人确认可公开的声明，保留署名和限制。不要复制内部依据。若引用指南中的选版补充句，按[随包声明](../NOTICES.md)保留适用的署名、许可及修改说明。
+
+```json
+{
+  "version_choice": {
+    "policy": "follow",
+    "base": {
+      "agreement_id": "yunxia-license",
+      "version": "2026.12.12",
+      "sha256": "c58c3cd1ae0ab10ee31dc8df7ca03c772d738b65a4d17c69ef84f5e4357be6c7"
+    },
+    "statement": "示例作者允许接收者对本表选入的原创文件，完整选用允夏宽松许可证 2026.12.12 或同一协议的任一后续正式版。"
+  }
+}
+```
+
+- `fixed` 要求基准和实选版本相同。`follow` 需要有权主体的明示，基准版须为本系列含选版条款的正式版。两份许可从 `2026.12.12` 起支持这一选择。已有明示策略的单元再次确认时须完整填写策略，不能用省略或空值取消。
+- 先在基准版记录真实授权和范围。行使已有选择时仅将 `adoption.agreement` 和当前选择改为实际选用的确切版本，保留原日期、原策略、声明、许可人、选入内容和交付范围。按同一版履行，不能拼接条款。基准与实选版不同时，交付物中另有 `BASE-LICENSE.md`，并在范围声明中保留两版摘要、交付依据和原选版声明。
+- 原选版权不覆盖新内容。切回基准版也不能扩大原授权。此前已明示跟随的单元若需改变范围，先由有权主体重新确认，再在基准版按新决定记录真实日期和声明，在 `adoption` 中另加 `"confirm_new_scope": true` 并在内部依据中注明该次确认。仅改变日期或声明文字不能代替这项确认。
+- 选用后续版时，若 README 本身属于原声明选入的字节，各单元均须保留该文件。工具会阻止直接改写，也会在换版将移除或改写该 README 链接的原许可全文时提示 `README_ORIGINAL_GRANT_REQUIRED`。保留原件，先核对变动的授权依据及链接指向。整页生成的 README 由原生成器维护，局部维护时按原约定处理。确认修改权限后再同步对应的范围和交付物。
 
 ## 同一项目的多个采用范围
 

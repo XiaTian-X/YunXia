@@ -34,10 +34,12 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 维护工具与 Skill | `0.9.9` |
+| 维护工具与 Skill | `0.10.0` 开发版，尚未发布 |
 | 协议仓库默认位置 | `repositories/YunXia-Agreements/`，父仓整体忽略 |
 | 构建协议来源 | [sources.lock.json](sources.lock.json) 固定仓库与完整目录提交 |
-| 当前构建收录 | 《允夏宽松许可证》正式版 [2026.11.29](https://github.com/XiaTian-X/YunXia-Agreements/releases/tag/yunxia-license/v2026.11.29) 及五份历史草案或候选；可采用版本见 `project catalog` |
+| 可采用的《允夏宽松许可证》正式版 | [2026.11.29](https://github.com/XiaTian-X/YunXia-Agreements/releases/tag/yunxia-license/v2026.11.29)、[2026.12.12](https://github.com/XiaTian-X/YunXia-Agreements/releases/tag/yunxia-license/v2026.12.12) |
+| 可采用的《允夏品牌标识展示许可证》正式版 | [2026.11.30](https://github.com/XiaTian-X/YunXia-Agreements/releases/tag/yunxia-brand-mark-display-license/v2026.11.30)、[2026.12.12](https://github.com/XiaTian-X/YunXia-Agreements/releases/tag/yunxia-brand-mark-display-license/v2026.12.12) |
+| 本版离线目录 | 4 份正式版、4 份草案和 4 份候选。运行 `project catalog` 查看每个版本支持的操作 |
 | 协议最新工作状态 | 在 [协议仓库](https://github.com/XiaTian-X/YunXia-Agreements) 查看，与本构建快照分别维护 |
 | 项目采用状态 | 格式 3，使用协议 ID、版本、SHA-256 三字段引用 |
 | 运行环境 | Python 3.11+；写入与恢复需要支持 POSIX 文件锁的系统 |
@@ -55,7 +57,7 @@
 「夏 Xià」与此前使用的「夏Xià」均指同一许可人。既有署名可继续保留。
 
 - **源码交付**　交付需要依赖本许可的材料时，按第 5 节提供适用的权利声明、署名、许可证名称、确切版本和全文。根目录的许可全文及随附声明可随所选材料原样复制、转交。[第三方与保留声明](THIRD-PARTY.md)
-- **制作与来源**　项目由夏 Xià 提出想法，使用 OpenAI 的 AI 工具实现。独立协议仓的内容、历史材料、外部依赖及品牌标识各有其权利依据。[AI 使用说明](AI-USAGE.md) · [来源与例外](docs/project-rights.md)
+- **制作与来源**　项目由 夏 Xià 提出想法，使用 OpenAI 的 AI 工具实现。独立协议仓的内容、历史材料、外部依赖及品牌标识各有其权利依据。[AI 使用说明](AI-USAGE.md) · [来源与例外](docs/project-rights.md)
 - **离线 Skill**　夏 Xià 有权处分的目录材料可以随官方离线 Skill 包原样复制、分发，并保留原有声明与例外。[离线 Skill 的随包声明](skills/yunxia/NOTICES.md)
 
 ## 项目能力
@@ -74,13 +76,15 @@ Agent 可以从初步目标开始梳理立项、比较已有协议、起草条�
 
 ### 具体项目采用
 
-`yunxia` Skill 只负责目标项目：选择确切协议，扫描内容和已有许可，复用已确认事实并补问缺口，按原字节提供协议正文，生成范围声明及必要配套材料，最后增量核验实际目录或 ZIP 交付物。
+`yunxia` Skill 在目标项目中扫描内容和已有许可，复用已确认事实并补问缺口。选定确切版本后，Skill 按原字节提供协议正文，生成范围声明及必要配套材料，最后增量核验实际目录或 ZIP 交付物。
 
-同一项目可以按代码、文档等范围建立不同采用单元。主体、权限和范围由真实事实确认，观察到的署名、Git 身份或模型调用不自动证明权属。结构通过不等于权属或许可兼容性认证。
+同一项目可以按代码、文档和标识等范围建立不同采用单元。宽松许可使用 `scope-license-v1` 生成范围声明。品牌标识使用 `brand-mark-v1`，逐项核对图样、素材版本、所指对象及获准用途。软件的授权范围与标识的身份用途分别确认。[品牌标识采用说明](skills/yunxia/references/brand-mark.md)
+
+已有有效授权未明示跟随时，继续按固定版本办理。两份 `2026.12.12` 正式版都允许许可人就具体范围明示开放后续版本选择。接收者可保留基准版，也可完整选用同一协议下符合条件的后续正式版。旧项目增加选择须另有相应授权。
 
 Node 和 Python 项目可离线读取 npm、pnpm、Yarn、uv、Poetry 以及标准 pylock 锁文件，核对锁定包和依赖关系。已有 pip 安装报告或 SwiftPM 包依赖树的项目，也可直接导入原生 JSON。Rust、Swift 和 Gradle 项目也可直接扫描受支持的锁文件。核对特定 Android 发布变体时，可在项目现有构建环境导出其运行时依赖图。Skill 也能导入 Cargo metadata、CycloneDX 或 SPDX JSON。日常开发只需 Python 即可核对五个生态的固定样例。[依赖核对示例](skills/yunxia/references/workflow.md#dependency-evidence) · [样例与 CI](docs/development.md#ecosystem-ci)
 
-目前支持经过逐版本登记和测试的 `scope-license-v1` 工作流；收录一份协议不表示已支持自动生成。安装后的 Skill 携带固定目录和资产，无需网络、Git 或两个源码仓库。
+安装后的 Skill 携带固定目录和资产，无需网络、Git 或两个源码仓库。结构检查核对材料和记录的一致性。权属和许可兼容性仍需依据实际情况判断，署名、Git 身份或模型调用记录不能单独证明权属。
 
 ## 快速开始
 
@@ -117,7 +121,13 @@ make skill-install
 
 安装后，可在目标项目的会话中指定许可版本和拟授权范围。
 
-> 使用 `$yunxia` 检查当前项目。我想为有权授权的原创部分采用《允夏宽松许可证》正式版 `2026.11.29`。先列出适用范围、应保留的已有许可和需要我确认的事项。
+> 使用 `$yunxia` 检查当前项目。我想为有权授权的原创代码采用《允夏宽松许可证》正式版 `2026.12.12`，先按固定版本准备。请列出适用范围、应保留的已有许可和需要我确认的事项。
+
+已有采用记录时，可以先只读比较版本。
+
+> 使用 `$yunxia` 检查当前项目的许可更新。按采用单元比较已采用版本与离线目录中的后续正式版，列出原声明允许的选择和仍需确认的事项，暂不更改文件。
+
+对应命令是 `project --root <项目绝对路径> updates`。结果只反映当前目录快照。核对原声明和变更范围后，再明确选择确切版本并预览生成物。
 
 选择协议、生成草稿和确认采用分别记录。协议维护按 [完整流程](docs/maintenance.md) 进行，不由项目采用 Skill 创建或发布协议。
 
@@ -152,5 +162,6 @@ make skill-install
 | 从独立协议仓库启动固定版本工具 | [固定工具链准备](docs/development.md#toolchain) |
 | 阅读具体协议和系列原则 | [协议仓库](https://github.com/XiaTian-X/YunXia-Agreements) |
 | 通过 Agent 适配具体项目 | [Skill 入口](skills/yunxia/SKILL.md) · [项目工作流](skills/yunxia/references/workflow.md) |
+| 为标识核对图样和身份用途 | [品牌标识采用说明](skills/yunxia/references/brand-mark.md) |
 | 恢复项目未完成事务 | [事务恢复](skills/yunxia/references/recovery.md) |
 | 查看工具变化 | [变更记录](CHANGELOG.md) |

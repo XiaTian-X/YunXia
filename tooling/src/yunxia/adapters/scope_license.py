@@ -59,9 +59,22 @@ def render(engine, root, state, mode):
               f'- 固定全文：`{license_name}`（SHA-256 `{agreement["sha256"]}`）',
               '- 交付范围：' + md(delivery.get('description', '待确认')),
               '- 接收者：' + md(delivery.get('audience', '待确认')), '']
+    base_text = None
     if mode == 'adopt':
-        lines += ['采用日期：' + md(state['adoption']['date']), '',
-                  '上述许可人依据其确认的权限，将下表“所选协议范围”中的内容按上述固定版本授权。各行的公开说明可进一步限定该文件中选入的部分。',
+        choice = state['adoption'].get('version_choice')
+        lines += ['采用日期：' + md(state['adoption']['date']), '']
+        if choice:
+            from ..project import version_choice
+            catalog = engine.catalog()
+            lines += version_choice.lines(choice, state['selected_agreement'], catalog)
+            if choice['base'] != state['selected_agreement']:
+                base_text = catalog.resolve(choice['base'])['_text']
+                lines += ['基准版全文见 [BASE-LICENSE.md](BASE-LICENSE.md)。实际选版不更换原基准。', '']
+        if choice and choice['policy'] == 'follow':
+            grant = '下表“所选协议范围”中的内容依原声明及上述版本策略使用。'
+        else:
+            grant = '上述许可人依据其确认的权限，将下表“所选协议范围”中的内容按上述固定版本授权。'
+        lines += [grant + '各行的公开说明可进一步限定该文件中选入的部分。',
                   '分别许可和排除项不因本声明改授；原有有效授权、署名和适用条件按其依据保留。', '']
     lines += ['| 文件 | 内容 SHA-256 | 范围 |', '|---|---|---|']
     names = {'selected': '所选协议范围', 'preserve': '保留原许可', 'exclude': '排除于本次授权', 'pending': '待核'}
@@ -80,9 +93,14 @@ def render(engine, root, state, mode):
     lines += ['', '范围按列出的内容快照确定。文件名和管理记录不是额外的下游许可条件。',
               '排除项只表示未由本声明授权，不证明其不在交付物中或无需履行其他条件。',
               '扫描覆盖限制与内部证据单独保存；文件整理不能补足缺失的权限。', '']
+    if agreement['renderer'] == 'brand-mark-v1':
+        from . import brand_mark
+        lines += brand_mark.lines(state, mode, active_answer)
     if pending:
         lines += ['待核类别：' + '、'.join(p['code'] for p in pending), '']
     outputs = {prefix + license_name: body, prefix + 'PROJECT-RIGHTS.md': '\n'.join(lines).encode()}
+    if base_text is not None:
+        outputs[prefix + 'BASE-LICENSE.md'] = base_text
     if any(active_answer(state, p).get('disposition') == 'preserve' for p in state['snapshot']['files']):
         outputs[prefix + 'THIRD-PARTY.md'] = ('\n'.join(third) + '\n').encode()
     elif prefix + 'THIRD-PARTY.md' in previous:

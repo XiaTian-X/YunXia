@@ -3,9 +3,10 @@
   "sources": [
     {
       "agreements": [
-        "yunxia-license"
+        "yunxia-license",
+        "yunxia-brand-mark-display-license"
       ],
-      "commit": "88a2bf60dd7aeb273795081ea3647383c2fb282a",
+      "commit": "174ba39b740340397bd994b98f41d80f9f485028",
       "id": "YunXia-Agreements",
       "repository": "https://github.com/XiaTian-X/YunXia-Agreements.git",
       "repository_id": "yunxia-agreements"

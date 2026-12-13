@@ -5,7 +5,7 @@ import re
 from datetime import date
 from ..common import CatalogError, safe_path, sha256, segment, canonical_sha256, valid_relative_path, parse_json, json_bytes
 from .. import calendar_policy, calendar_versions, gitstore
-from ..adapters import matches_license_format, valid_alternate_name
+from ..adapters import matches_license_format, renderer_for, valid_alternate_name
 
 REFERENCE_KEYS = {'agreement_id', 'version', 'sha256'}
 MIGRATION_PATH = 'provenance/repository-migration.json'
@@ -235,7 +235,8 @@ def validate_supports(data):
             raise CatalogError('ADAPTER_REGISTRY_FORMAT')
         ref = validate_reference(row['agreement'])
         key = tuple(sorted(ref.items()))
-        if key in seen or row['adapter'] != 'scope-license-v1' or not valid_alternate_name(row['output_name']):
+        if (key in seen or row['adapter'] != renderer_for(ref['agreement_id'])
+                or not valid_alternate_name(row['output_name'])):
             raise CatalogError('ADAPTER_REGISTRY_FORMAT')
         seen.add(key)
     return data['supported']

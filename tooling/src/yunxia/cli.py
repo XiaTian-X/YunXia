@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import sys
 from . import VERSION, calendar_policy
-from .adapters import matches_license_format, valid_alternate_name
+from .adapters import matches_license_format, renderer_for, valid_alternate_name
 from .catalog import Catalog, reference
 from .common import CatalogError, read_json, safe_path
 from . import lifecycle as life
@@ -103,10 +103,10 @@ def main(argv=None):
                 if not matches_license_format(a.output_name, entry['files']):raise CatalogError('OUTPUT_NAME_INVALID')
                 data=read_json(target) if target.exists() else {'format_version':1,'supported':[]}
                 ref=reference(entry)
-                row={'agreement':ref,'adapter':'scope-license-v1','output_name':a.output_name}
+                row={'agreement':ref,'adapter':renderer_for(a.agreement),'output_name':a.output_name}
                 data['supported']=[x for x in data['supported'] if x['agreement']!=ref]+[row]
                 life.write(target,life.encoded(data))
-            result={'support_registered':ref,'adapter':'scope-license-v1','testing_required':True}
+            result={'support_registered':ref,'adapter':row['adapter'],'testing_required':True}
         else:
             p=argparse.ArgumentParser(prog='yunxia agreement')
             p.add_argument('action',choices=['create','inspect','review','fix-draft','freeze','publish','revise','rename','recommend','retire','maintain','withdraw','verify-publication','sync-latest'])

@@ -1,5 +1,11 @@
 # 变更记录
 
+## 0.10.0 · 未发布
+
+- 离线目录新增《允夏宽松许可证》`2026.12.12` 及《允夏品牌标识展示许可证》两个正式版本和相关候选。两种许可共可采用四份正式版。更新[随包声明](skills/yunxia/NOTICES.md)，保留首版署名、历史材料和工具自身的 `2026.11.29` 固定许可。
+- 新增只读 `project updates`，按当前目录比较版本和材料差异。两份 `2026.12.12` 正式版支持记录明示跟随，分别保留基准版、实际选用版和原选版声明。旧项目继续按原授权办理。[项目采用工作流](skills/yunxia/references/workflow.md)
+- 新增 [`brand-mark-v1` 适配器](skills/yunxia/references/brand-mark.md)，按文件核对图样及素材版本、所指对象、来源和获准用途。
+
 ## 0.9.9 · 2026-12-01
 
 - npm 锁格式 1–3 和历史 shrinkwrap 现可按安装位置核对依赖。新增 Python 标准锁 1.0、pip 安装报告 v1 与 SwiftPM 包级依赖树的离线解析，并扩展 Node、Python、Swift 的原生对照。格式 3 的既有授权快照沿用原核验方式。[支持格式与命令](skills/yunxia/references/workflow.md#dependency-evidence)
