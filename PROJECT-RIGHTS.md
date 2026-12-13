@@ -33,23 +33,23 @@
 | .github/workflows/check.yml | 96e064016488762f3cd6f25879eccc7eb11b6e5ea7ef2580bcfa6f50d4aa54ff | 所选协议范围<br>公开说明：仅限原创配置、构建步骤与命令编排。引用的 Actions、Python、Git、GitHub CLI、jsonschema 等工具和依赖的实现依各自条件提供。 |
 | .github/workflows/dependency-ecosystems.yml | f97d9606c17a5019c1a5868c31da99505eba71a679c354e5abf787924fd24850 | 所选协议范围<br>公开说明：限本仓原创工作流配置和命令编排。GitHub 与 Gradle Actions，以及 npm、pnpm、Yarn、pip、uv、Poetry、SwiftPM 和其他调用工具的实现各依原有条件。 |
 | .gitignore | 361b0f010612bacd66d9645c73d1a635f33890b60a77de7c71ecb853f98f2a1d | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
-| AGENTS.md | f9e5c365f1102506f0d167c34c624ee98ed2468f2dc2656dd034f0b73283d25f | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| CHANGELOG.md | 41f42465ef855397080f8dbc75df3bfc1b1c9c3159ffe7b1781325e03b32bdb5 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| AGENTS.md | 8a2c358a7d8713ee0b6c8761cf950f3c69a1a8b08dab6eab0bf35211e03c963a | 所选协议范围<br>公开说明：限 夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| CHANGELOG.md | 41f42465ef855397080f8dbc75df3bfc1b1c9c3159ffe7b1781325e03b32bdb5 | 所选协议范围<br>公开说明：限 夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | Makefile | 773a54baefd9409b830ef83e017ba252fa84623d0c9fc5c083a49f40b72f629e | 所选协议范围<br>公开说明：仅限原创配置、构建步骤与命令编排。引用的 Actions、Python、Git、GitHub CLI、jsonschema 等工具和依赖的实现依各自条件提供。 |
-| README.md | 7bddf54da35bf81f16fbdf6299a63690e0affb03e9e98fc016260e1bcfc03527 | 所选协议范围<br>公开说明：仅限本仓原创介绍、编排和维护说明。外链品牌 Logo、字体、商标及引用的外部材料依原有条件使用。 |
-| docs/README.md | 2045300d3cff811070d06cf26054c27254481e34efec2934d5790de5f961d3aa | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| docs/architecture.md | 152512166dfde768e68aef4a3c2957e82d8f734435be8d5d68510e833f8adb73 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| docs/development.md | ba1578597aa1b5454122420c701f88d2d6c15a0bfa802aba74a585bb4dea70d8 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| docs/maintenance.md | 96db22041b70a170876064450328a9f1d0e5742870b01f6701253338fc241300 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| docs/project-rights.md | a6245631b554a6a3f2029b2fc82df843eaa5466231afaa879e4ebda6b96723f6 | 所选协议范围<br>公开说明：本仓原创说明按本许可提供。各项源材料、例外及随官方离线包原样复制分发的授权，按文件内分别载明的范围执行。 |
+| README.md | f0ef78ccf1ad60c83f9dfbb1dff5d2b370dba51cba82d022c52e32a5d1b7988b | 所选协议范围<br>公开说明：仅限本仓原创介绍、编排和维护说明。外链品牌 Logo、字体、商标及引用的外部材料依原有条件使用。 |
+| docs/README.md | 2045300d3cff811070d06cf26054c27254481e34efec2934d5790de5f961d3aa | 所选协议范围<br>公开说明：限 夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| docs/architecture.md | 152512166dfde768e68aef4a3c2957e82d8f734435be8d5d68510e833f8adb73 | 所选协议范围<br>公开说明：限 夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| docs/development.md | 434a61e6a195b9e377c0daae80c96865cba98027a0f3fd63e04e0b587c44bed2 | 所选协议范围<br>公开说明：限 夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| docs/maintenance.md | fd25a9e797344fbe88e3d7fa32192dfdd2beff6f5dd0fc6d0b6d0e3a7fb36f32 | 所选协议范围<br>公开说明：限 夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| docs/project-rights.md | 550a24e2b1638460916a106836a946ad3a315e897a137273abd31457e1a25fc3 | 所选协议范围<br>公开说明：本仓原创说明按本许可提供。各项源材料、例外及随官方离线包原样复制分发的授权，按文件内分别载明的范围执行。 |
 | docs/provenance.json | 6a36ba0254cae7705caaf7d6723bb704b40c79707b6891f4069ef0b2b3e903d9 | 排除于本次授权 |
 | skills/yunxia/LICENSE.md | c58c3cd1ae0ab10ee31dc8df7ca03c772d738b65a4d17c69ef84f5e4357be6c7 | 保留原许可 |
-| skills/yunxia/NOTICES.md | a27e7b021dd2ad9ecaae2f72c22009d3cb3412e7170617b535a54c701456b598 | 所选协议范围<br>公开说明：本仓原创说明按本许可提供。各项源材料、例外及随官方离线包原样复制分发的授权，按文件内分别载明的范围执行。 |
-| skills/yunxia/SKILL.md | 2b0eea61cc5a3f71c030725dc47ff4419d44ab197ed3600eca31474ffed984b9 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| skills/yunxia/agents/openai.yaml | e4e1d26614de4881765d02ce8d318079c38efc8eaf676b77da9bdd6c778fff32 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| skills/yunxia/references/brand-mark.md | 87d39672bc6f192fc1cd689c203458cc00539e28c6e25e5bd4b7a24aeb7ac1be | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| skills/yunxia/references/recovery.md | ed54a15027f936f38e674aa44c18ca65e0850fe2c4c11ac7758214259b76685b | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| skills/yunxia/references/workflow.md | f0c97ee0518e50a89c24c6f50b3ecdc4834b1d1df518ccfeaed84f78de2ff518 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| skills/yunxia/NOTICES.md | 1918980043e6a770a2d9a4f3d1acdbe317c4d6e505a554c006c31e4dcfbb46e2 | 所选协议范围<br>公开说明：本仓原创说明按本许可提供。各项源材料、例外及随官方离线包原样复制分发的授权，按文件内分别载明的范围执行。 |
+| skills/yunxia/SKILL.md | 2b0eea61cc5a3f71c030725dc47ff4419d44ab197ed3600eca31474ffed984b9 | 所选协议范围<br>公开说明：限 夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| skills/yunxia/agents/openai.yaml | e4e1d26614de4881765d02ce8d318079c38efc8eaf676b77da9bdd6c778fff32 | 所选协议范围<br>公开说明：限 夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| skills/yunxia/references/brand-mark.md | 87d39672bc6f192fc1cd689c203458cc00539e28c6e25e5bd4b7a24aeb7ac1be | 所选协议范围<br>公开说明：限 夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| skills/yunxia/references/recovery.md | ed54a15027f936f38e674aa44c18ca65e0850fe2c4c11ac7758214259b76685b | 所选协议范围<br>公开说明：限 夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| skills/yunxia/references/workflow.md | f0c97ee0518e50a89c24c6f50b3ecdc4834b1d1df518ccfeaed84f78de2ff518 | 所选协议范围<br>公开说明：限 夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | skills/yunxia/scripts/export-gradle-dependencies.gradle | d75e2e5afdeb5bb5251336e141971c3077c028f855ecb9a6f373968c8a100f69 | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | sources.lock.json | 6841b93e60d6efac87317bf99d4892c0c1586b4d642bdbe12b4f16869c9652ed | 所选协议范围<br>公开说明：限本仓原创的配置及编排。对协议的名称、版本、摘要和来源定位保留其引用含义，所引协议材料依原授权及随包声明提供。 |
 | tooling/ci/ecosystem_matrix.py | 41c1d1b2953cd4692b3e25461f61cdf7b563a3d01ec4e6366134e7cdb8c7c273 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |

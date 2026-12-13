@@ -8,6 +8,23 @@
 
 协议仓库默认放在 `repositories/YunXia-Agreements/`，该目录由父仓忽略。先核对独立 Git 根和远端；子仓缺失时不能向上使用父仓。工具修改提交到本仓库，协议修改提交到目标协议仓库。
 
+## 按需采用 规夏 GuīXià（1.x）
+
+仅适用于 [允夏 YǔnXià](https://github.com/XiaTian-X/YunXia) 主仓。只取命中项。无关业务代码、仅查命令、按固定输入离线重建或生成均不取清单和正文。配套仓、模板仓、实际项目和 Skill 使用方各自决定，不自动继承。
+
+- 编写、修改、审查根 `README.md` 或改动影响该页的生成源 → `docs/project-readme.md`。完整审查按内容叠加名称、署名等主题，不因提及版本号或 Skill 扩围。
+- 展示名、图标替代文本、About 或跨仓称谓 → `docs/project-naming.md`，同提交取 `registry/projects.toml`（清单外），按 `projects.yunxia` 和仓库地址核对身份与相关条目。
+- 个人公开署名 → `docs/personal-attribution.md`。检查整段的每处署名，含格式标记外的空白，区分现行说明与保留原文。
+- 制定、分配或审查发布号 → `docs/project-versioning.md`。工具与随包 Skill 共用语义版本，协议按 ID 独立使用日期版本，仍遵循目标仓锁定流程。
+- 维护 Skill 规则、资源、交接或同步 → `docs/skill-maintenance.md`。变更规划、风险分档与交付验收 → `docs/development-workflow.md`，编写或核对普通或高风险变更单时再取 `docs/templates/change-brief.md`。
+- 通用文档约定与审查汇总 → `docs/project-standard.md`。调整接入 → `docs/adoption.md`。
+
+首次触发只读一次 `https://raw.githubusercontent.com/XiaTian-X/GuiXia/main/latest/manifest.json`。非空 JSON 仅含四字段，各层键不重复。`version` 只接受主版本 1、无前导零的三段十进制正式号，`released_at` 须为不晚于北京时间今天的有效日期 `YYYY-MM-DD`，`source_commit` 为 40 位小写十六进制，`files` 按原路径列 64 位小写十六进制 SHA-256。由 `https://raw.githubusercontent.com/XiaTian-X/GuiXia/{source_commit}/{原路径}` 取用，规范与模板逐份核验原始字节后再用。同一任务含扩围复用该清单和提交，每个路径（含登记）只取一次。记录版本、完整提交及校验结果。
+
+清单或材料不可用、字段无效、缺项、越界或摘要不符时，相关符合性记「待确认」，越界提示评估迁移。不得改读开发稿、自选旧版或混用来源。仅在维护者已确认固定回退提交时才可整次重核并说明原因，当前未设回退。
+
+本仓完整许可声明的位置按 README 规范判定。[许可摘要的默认布局](docs/maintenance.md#readme-license)仅用于目标项目未规定的部分。保留固定原文和专用流程，规则冲突时列明依据并暂停相关改动。
+
 ## 执行约定
 
 - 用户只有目标时，按维护流程梳理立项、起草和审阅，不要求用户先提供完整正文。复用已确认事实和授权，集中补问确实影响结果的缺口，并继续不依赖答案的工作。

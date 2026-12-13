@@ -4,15 +4,19 @@
 
 ## 环境与检查
 
+在工具仓库的 Git 工作树根目录运行，准备 Python 3.11+（含 venv 和 pip）、Git 和 Make。写入和恢复需要支持 POSIX 文件锁的系统，如 macOS 或 Linux。确认仓库根目录以及环境、来源和构建目录可写。已有可用的 `.venv` 时跳过第一行。
+
+安装测试依赖时需要能取得指定的包。`source fetch` 联网核对 GitHub 上的固定来源，首次克隆到 `repositories/YunXia-Agreements/`，后续获取对象、远端跟踪分支和标签，保留本地分支和修改。浅克隆还会补全历史。已核验的固定来源可供离线构建，详见[来源更新](#来源更新)。
+
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r tooling/requirements-dev.txt
 make test
-python3 -B tooling/yunxia.py source fetch --id YunXia-Agreements
+.venv/bin/python -B tooling/yunxia.py source fetch --id YunXia-Agreements
 make check
 ```
 
-Python 核心使用标准库，完整测试的 JSON Schema 契约检查使用 jsonschema。维护和构建需要 Git；GitHub 发布另需已认证的 gh。写入和恢复需要 macOS/Linux 等支持 POSIX 文件锁的系统；不支持时明确报错，只读查询不需要该锁。
+Python 核心使用标准库，完整测试的 JSON Schema 契约检查使用 jsonschema。只读查询不需要 POSIX 文件锁。GitHub 发布另需已认证的 gh。
 
 `make test` 运行使用独立临时协议仓库的基础回归，不要求本工具仓库保留协议正文。`make check` 同时核验工具、文档、来源锁与实际协议集成；源缺失不能静默跳过。协议仓库单独检查：
 
@@ -30,7 +34,7 @@ python3 -B tooling/yunxia.py check --repository repositories/YunXia-Agreements
 
 若现有工具工作区恰好位于锁定提交、远端正确且没有本地改动，可以直接使用它。否则，在协议仓库内准备被忽略的 `.yunxia-tool/` 执行目录；不切换或重置正在开发的父工具仓库。这是用于运行固定工具的工作区，不是备份。
 
-首次准备时，在协议仓库根目录运行下面的命令。`.yunxia-tool/` 必须尚不存在；已有目录按下文核对，不覆盖。
+首次准备时，确保 Git 能访问锁定的工具仓库，`python3` 满足该工具版本的要求，且协议仓库根目录可写。在协议仓库根目录运行以下命令。它会创建 `.yunxia-tool/` 并检出锁定提交。已有目录按下文核对，不覆盖。
 
 ```bash
 (
@@ -57,7 +61,7 @@ python3 -B .yunxia-tool/tooling/yunxia.py check --repository "$(pwd -P)"
 
 `source pin` 更新的是离线目录的固定来源。对外分发新版 Skill 前，按实际构建清单核对分发依据：除正式协议包的具名文件，还包括目录记录和 `assets/catalog/objects/` 中用于复核的原始字节。新固定版本的审阅快照可能含采用指南、完整模板、设计、审阅说明和共享依赖。若上游材料要求署名或随附许可，应让接收者能取得相应声明。仅获准转交正文时，须先解决其他实际入包材料的权限，再分发包含这些材料的新包。这项核对由更新目录的维护者完成。
 
-`sources.lock.json` 保存受信任的仓库地址、完整目录提交和所辖协议 ID。本地独立仓库位于 `repositories/<来源ID>/`，由父仓忽略，不能作为缓存删除。`source fetch` 显式获取来源并核验锁定提交；有迁移历史时，也核对远端保留分支确实仍指向固定来源，不能用本地缓存代替远端结果。首次获取会建立独立克隆，工作树位于远端默认分支；已有目录只更新远端引用和对象，不切换或覆盖本地分支及未提交修改。返回的 `working_head`、`working_branch` 描述维护工作树，`commit` 描述构建使用的固定提交；两者可以不同。`fetch` 不改来源锁，构建自身不访问最新分支或替换工作树。子仓缺失、Git 根不匹配或固定对象缺失时应修复实际来源，不能回退父仓或用工作正文顶替。
+`sources.lock.json` 保存受信任的仓库地址、完整目录提交和所辖协议 ID。本地独立仓库位于 `repositories/<来源ID>/`，由父仓忽略，不能作为缓存删除。`source fetch` 显式获取来源并核验锁定提交；有迁移历史时，也核对远端保留分支确实仍指向固定来源，不能用本地缓存代替远端结果。首次获取会建立独立克隆，工作树位于远端默认分支；已有目录会获取对象、远端跟踪分支和标签，浅克隆还会补全历史。工具保留本地分支和未提交修改。返回的 `working_head`、`working_branch` 描述维护工作树，`commit` 描述构建使用的固定提交；两者可以不同。`fetch` 不改来源锁，构建自身不访问最新分支或替换工作树。子仓缺失、Git 根不匹配或固定对象缺失时应修复实际来源，不能回退父仓或用工作正文顶替。
 
 `source fetch` 和 `source pin` 均联网核对目录提交和无标签的正文来源能否从远端分支或标签追溯，并核对保留分支及登记标签所指的提交。首次获取和已有工作区使用相同标准。普通构建使用本地已取得的固定对象，可离线运行。
 
@@ -136,6 +140,8 @@ make build
 源码入口是 `tooling/yunxia.py`。`sources` 处理固定来源，`catalog` 读取协议事实，`gitstore` 提取原始 Git 对象，`lifecycle` 管理协议阶段，发布模块处理意图与回执，`project` 处理采用项目，`distribution` 组合和验证独立包，`common` 提供共享校验和原子写入。协议历史中的代码不执行。不要在协议库复制工具或第二份适配登记。
 
 ## 安装与恢复
+
+先按[环境与检查](#环境与检查)准备工具链和固定来源。以下命令会更新 `dist/skills/yunxia/`，再以 `install --update` 安装到 `$CODEX_HOME/skills/yunxia/`（未设置 `CODEX_HOME` 时为 `~/.codex/skills/yunxia/`）。确认两处均可写。**已有安装会整目录替换，工具不合并本地修改。** 请先保存需要保留的改动。
 
 ```bash
 make skill-install
