@@ -7,15 +7,24 @@
 - 公开署名：夏 Xià
 - 身份：以个人身份授权有权处分的工具仓原创部分。
 
-- 许可证：允夏宽松许可证 / YunXia Permissive License（`2026.11.29`，released）
+- 许可证：允夏宽松许可证 / YunXia Permissive License（`2026.12.12`，released）
 - 协议 ID：`yunxia-license`
-- 固定全文：`LICENSE.md`（SHA-256 `a95408fc50c874839c72333169f33d46806fed71fe6be51add8ba2c39109e47a`）
+- 固定全文：`LICENSE.md`（SHA-256 `c58c3cd1ae0ab10ee31dc8df7ca03c772d738b65a4d17c69ef84f5e4357be6c7`）
 - 交付范围：本工具仓的源码、文档及官方离线 Skill。实际构建包中随附的独立协议目录依包内 NOTICES.md 单列。
 - 接收者：取得工具仓源码或官方离线 Skill 包的接收者
 
-采用日期：2026-11-30
+采用日期：2026-12-13
 
-上述许可人依据其确认的权限，将下表“所选协议范围”中的内容按上述固定版本授权。各行的公开说明可进一步限定该文件中选入的部分。
+- 版本策略：明示跟随后续版本
+- 基准版：`yunxia-license` / `2026.12.12`，正文 SHA-256 `c58c3cd1ae0ab10ee31dc8df7ca03c772d738b65a4d17c69ef84f5e4357be6c7`，[首次正式交付](https://github.com/XiaTian-X/YunXia-Agreements/releases/tag/yunxia-license/v2026.12.12)为北京时间 2026.12.12。
+- 实际选用版：`yunxia-license` / `2026.12.12`，正文 SHA-256 `c58c3cd1ae0ab10ee31dc8df7ca03c772d738b65a4d17c69ef84f5e4357be6c7`，[首次正式交付](https://github.com/XiaTian-X/YunXia-Agreements/releases/tag/yunxia-license/v2026.12.12)为北京时间 2026.12.12。
+在下列原声明允许的范围内，接收者可保留基准版或选择同一协议首次正式交付日晚于基准版的官方正式版。每次使用须完整遵守所选一版，原授权范围和例外不变。
+
+许可人的原选版声明
+
+<pre>确认两仓以 2026.12.12 为基准，明示允许接收者在原授权范围内完整选用基准版或同一协议 ID 的任一后续正式版</pre>
+
+下表“所选协议范围”中的内容依原声明及上述版本策略使用。各行的公开说明可进一步限定该文件中选入的部分。
 分别许可和排除项不因本声明改授；原有有效授权、署名和适用条件按其依据保留。
 
 | 文件 | 内容 SHA-256 | 范围 |
@@ -25,18 +34,18 @@
 | .github/workflows/dependency-ecosystems.yml | f97d9606c17a5019c1a5868c31da99505eba71a679c354e5abf787924fd24850 | 所选协议范围<br>公开说明：限本仓原创工作流配置和命令编排。GitHub 与 Gradle Actions，以及 npm、pnpm、Yarn、pip、uv、Poetry、SwiftPM 和其他调用工具的实现各依原有条件。 |
 | .gitignore | 361b0f010612bacd66d9645c73d1a635f33890b60a77de7c71ecb853f98f2a1d | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
 | AGENTS.md | f9e5c365f1102506f0d167c34c624ee98ed2468f2dc2656dd034f0b73283d25f | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| CHANGELOG.md | adfef5fbe48a63c1cbfe106599347f0005a236a909ed98f338c764cfab634f0e | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| CHANGELOG.md | 41f42465ef855397080f8dbc75df3bfc1b1c9c3159ffe7b1781325e03b32bdb5 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | Makefile | 773a54baefd9409b830ef83e017ba252fa84623d0c9fc5c083a49f40b72f629e | 所选协议范围<br>公开说明：仅限原创配置、构建步骤与命令编排。引用的 Actions、Python、Git、GitHub CLI、jsonschema 等工具和依赖的实现依各自条件提供。 |
-| README.md | dc944d6fc2868f4f76e51c68e03a76e2d47c873700bcf90393cb3297b59b4960 | 所选协议范围<br>公开说明：仅限本仓原创介绍、编排和维护说明。外链品牌 Logo、字体、商标及引用的外部材料依原有条件使用。 |
+| README.md | 7bddf54da35bf81f16fbdf6299a63690e0affb03e9e98fc016260e1bcfc03527 | 所选协议范围<br>公开说明：仅限本仓原创介绍、编排和维护说明。外链品牌 Logo、字体、商标及引用的外部材料依原有条件使用。 |
 | docs/README.md | 2045300d3cff811070d06cf26054c27254481e34efec2934d5790de5f961d3aa | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | docs/architecture.md | 152512166dfde768e68aef4a3c2957e82d8f734435be8d5d68510e833f8adb73 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | docs/development.md | ba1578597aa1b5454122420c701f88d2d6c15a0bfa802aba74a585bb4dea70d8 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | docs/maintenance.md | 96db22041b70a170876064450328a9f1d0e5742870b01f6701253338fc241300 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
-| docs/project-rights.md | 8325b124b54ead51d35772bb476afa0efcc36243307b1f90d8aa6fd48316c2cb | 所选协议范围<br>公开说明：本仓原创说明按本许可提供。各项源材料、例外及随官方离线包原样复制分发的授权，按文件内分别载明的范围执行。 |
+| docs/project-rights.md | a6245631b554a6a3f2029b2fc82df843eaa5466231afaa879e4ebda6b96723f6 | 所选协议范围<br>公开说明：本仓原创说明按本许可提供。各项源材料、例外及随官方离线包原样复制分发的授权，按文件内分别载明的范围执行。 |
 | docs/provenance.json | 6a36ba0254cae7705caaf7d6723bb704b40c79707b6891f4069ef0b2b3e903d9 | 排除于本次授权 |
-| skills/yunxia/LICENSE.md | a95408fc50c874839c72333169f33d46806fed71fe6be51add8ba2c39109e47a | 保留原许可 |
-| skills/yunxia/NOTICES.md | 372d330b47301805d29d87d49c8372d393ce3c849f67cfe914f58d6c76a60640 | 所选协议范围<br>公开说明：本仓原创说明按本许可提供。各项源材料、例外及随官方离线包原样复制分发的授权，按文件内分别载明的范围执行。 |
-| skills/yunxia/SKILL.md | f94129b6ffc9b8086a512413693617ec210d8b654b25b23314575a02c109353b | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| skills/yunxia/LICENSE.md | c58c3cd1ae0ab10ee31dc8df7ca03c772d738b65a4d17c69ef84f5e4357be6c7 | 保留原许可 |
+| skills/yunxia/NOTICES.md | a27e7b021dd2ad9ecaae2f72c22009d3cb3412e7170617b535a54c701456b598 | 所选协议范围<br>公开说明：本仓原创说明按本许可提供。各项源材料、例外及随官方离线包原样复制分发的授权，按文件内分别载明的范围执行。 |
+| skills/yunxia/SKILL.md | 2b0eea61cc5a3f71c030725dc47ff4419d44ab197ed3600eca31474ffed984b9 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | skills/yunxia/agents/openai.yaml | e4e1d26614de4881765d02ce8d318079c38efc8eaf676b77da9bdd6c778fff32 | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | skills/yunxia/references/brand-mark.md | 87d39672bc6f192fc1cd689c203458cc00539e28c6e25e5bd4b7a24aeb7ac1be | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | skills/yunxia/references/recovery.md | ed54a15027f936f38e674aa44c18ca65e0850fe2c4c11ac7758214259b76685b | 所选协议范围<br>公开说明：限夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
@@ -90,7 +99,7 @@
 | tooling/fixtures/dependencies/swift/v2/Package.resolved | 4b2a44aaeb3196f1d5dfb0f28d10e28fa65916ea4e48097b7bf1fb213345a399 | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
 | tooling/fixtures/dependencies/swift/v3/Package.resolved | c83d089d6f95adbffa67ee2b69d441bdf8231d02b66a4974800e14f05fa0063d | 所选协议范围<br>公开说明：限本仓有权授权的测试工程、数据及样例编排。工具生成的锁记录和依赖报告保留实际来源，外部工具、名称及规范按各自依据使用。 |
 | tooling/integration/test_adoption_upgrade.py | fe27847355b6eebb810b6cfb8e94f791d8ecb506c4f7ccebb1da111a093377e9 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
-| tooling/integration/test_protocol_migration.py | 2460fc090031ee6a9ca9defc51b156ee2b8efc4589e2ae97b968a551a0d186ab | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
+| tooling/integration/test_protocol_migration.py | 075fd1f0fc174d8ca2171c919576ef2b2ac6c05c8985f3c0a04d7ad79cfabfb1 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/integration/test_readme_adoption.py | df099f858049825b007fea2b84b8cc4c4529d7fba72ca99babd9cec445ac9499 | 所选协议范围<br>公开说明：限本仓原创测试及夹具。示例中的协议标识、作者和授权情境依测试用途解读，外来原文仍依原依据。 |
 | tooling/requirements-dev.txt | 4046ca1e3a64f4ea791fb4fb3d8566242086ff1c8e2431e2c349e1052ffc6ba0 | 所选协议范围<br>公开说明：仅限原创配置、构建步骤与命令编排。引用的 Actions、Python、Git、GitHub CLI、jsonschema 等工具和依赖的实现依各自条件提供。 |
 | tooling/schemas/agreement-reference.schema.json | 37c106de023ef73dd9243b0359bcfa9e896eeb0c32033438b727a5694846df8e | 所选协议范围<br>公开说明：限本仓原创的数据契约。所引用的 JSON Schema 元规范及其他外部规范依原有依据使用。 |

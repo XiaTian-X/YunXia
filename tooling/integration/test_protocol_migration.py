@@ -90,10 +90,14 @@ class RealProtocolMigration(unittest.TestCase):
             self.assertTrue(workflow.verify(project)['structure_valid'])
 
     def test_offline_tool_license_and_notices_ship_with_the_engine(self):
-        release = load_catalog(ROOT).select('yunxia-license', '2026.11.29')
+        release = load_catalog(ROOT).select('yunxia-license', '2026.12.12')
         files = source_snapshot(ROOT)['files']
         self.assertEqual((ROOT / 'LICENSE.md').read_bytes(), release['_text'])
         self.assertEqual(files['LICENSE.md'], release['_text'])
+        for document in (files['SKILL.md'], files['NOTICES.md']):
+            self.assertIn(release['version'].encode(), document)
+            self.assertIn('后续正式版'.encode(), document)
+        self.assertIn(release['sha256'].encode(), files['NOTICES.md'])
         self.assertEqual(files['NOTICES.md'], (ROOT / 'skills/yunxia/NOTICES.md').read_bytes())
         self.assertIn(b'](NOTICES.md)', files['SKILL.md'])
         self.assertIn(b'](LICENSE.md)', files['NOTICES.md'])
