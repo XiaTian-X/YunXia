@@ -164,12 +164,20 @@ python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" review --
 
 需要引用共享规则时，在该协议agreement.json的可选review_dependencies列表中声明仓库相对文件路径，例如docs/principles.md。依赖限于docs/或agreements/下的普通资料文件，不能指向私有路径、协议元数据或发布登记。审阅清单按格式1保存这些依赖的原始字节摘要；依赖内容或声明范围改变后须重新审阅。冻结时依赖也必须已提交，之后始终从该固定提交读取。审阅材料的增加、删除和重命名都须进入该源码提交；文件集合不一致时在创建候选标签与登记前拒绝。未声明依赖时不生成空依赖字段。
 
-审阅后先提交实际材料、审阅记录以及声明的共享依赖，再冻结候选。按当前任务已授权的范围核对差异后提交；示例未替实际共享依赖填写路径：
+审阅后按 [Git 阶段约定](#git)核对实际材料、审阅记录及共享依赖。提交前分别核对协议仓的暂存、未暂存和未跟踪内容。
 
 ```bash
-git -C "$yunxia_protocol" add agreements/example-license
-# 若声明了共享依赖，同时暂存其中已修改的实际文件
-git -C "$yunxia_protocol" commit -m "Review example-license 1.0.0"
+git --no-optional-locks -C "$yunxia_protocol" status --short --branch --untracked-files=all
+git --no-optional-locks -C "$yunxia_protocol" -c diff.autoRefreshIndex=false diff --cached --no-ext-diff --no-textconv
+git --no-optional-locks -C "$yunxia_protocol" -c diff.autoRefreshIndex=false diff --cached --check --no-ext-diff --no-textconv
+git --no-optional-locks -C "$yunxia_protocol" -c diff.autoRefreshIndex=false diff --no-ext-diff --no-textconv
+```
+
+发现无关暂存项或缺少审阅材料时，保留现场，先隔离本次变更。确认范围后按授权提交，再核对父提交、实际文件树及剩余差异。仅获提交授权时到此为止。
+
+冻结前另核审阅批准、候选范围和冻结授权。实际提交与审定材料一致后，才可执行下例。
+
+```bash
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" freeze --id example-license --version 1.0.0-rc.1 --notes /private/notes.md
 ```
 
@@ -212,11 +220,28 @@ python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" publish -
 
 ```bash
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" publish --id example-license --candidate 1.0.0-rc.1 --version 1.0.0 --github OWNER/REPO --input /private/publication.json --prepare
-# 核对并提交prepared、对应候选与修订基线登记及协议元数据，推送到目标仓库
-# 推送本次依赖的候选标签；其他基线标签同样逐项推送
-git -C "$yunxia_protocol" push origin example-license/v1.0.0-rc.1
+```
+
+按[两仓 Git 阶段约定](#git)核对并提交准备记录、候选与修订基线登记及协议元数据，把已审定提交推送到获准的目标引用并回读。单独核对每个依赖标签。下例假定 `origin` 仅读写同一已核实的协议仓，且已明确授权推送该候选标签。先核实远端状态以及本地附注标签对象和源码提交，确认一致后再使用已审定的标签对象 ID。
+
+```bash
+candidate_ref=refs/tags/example-license/v1.0.0-rc.1
+# candidate_oid 取自已审定的附注标签对象，不能用源码提交代替
+git -C "$yunxia_protocol" push --no-follow-tags origin "${candidate_oid:?缺少已审定标签对象}:$candidate_ref" &&
+  git -C "$yunxia_protocol" ls-remote --tags origin "$candidate_ref" "$candidate_ref^{}"
+```
+
+回读须同时匹配完整标签引用及其对象 ID、剥离后的源码提交。空结果或差异未查明时暂停公开。
+
+正式标签由[发布工具](../tooling/src/yunxia/github.py)单独处理。当前实现推送正式标签时不运行本地 `pre-push` 钩子。提前核对适用的推送限制和必验项，不能用候选标签的结果代替。若要求执行该钩子且没有获准的替代方式，暂停发布。所有前置条件通过并取得发布授权后再执行下例。
+
+```bash
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" publish --id example-license --candidate 1.0.0-rc.1 --version 1.0.0 --github OWNER/REPO --input /private/publication.json
-# 核对完成回执和 agreements/<协议ID>/latest/ 副本后，按授权一起提交、推送
+```
+
+核对完成回执和 `agreements/<协议ID>/latest/` 副本。按授权一起提交、推送并回读，再核验远端。
+
+```bash
 python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" verify-publication --id example-license --version 1.0.0
 ```
 
@@ -332,29 +357,31 @@ python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" withdraw 
 
 ## Git 阶段约定
 
-工具负责受校验的文件与发布操作，Git 提交和推送由维护者或已获授权的 Agent 执行。先确认任务范围、实际仓库根、分支、远端和工作树差异，识别其他未提交工作，不把它们一起暂存，也不擅自丢弃或移动。协议改动用 `git -C "$yunxia_protocol"`，工具、来源锁和适配改动提交到工具仓库；父仓索引不得包含 `repositories/` 文件或 gitlink。
+本节补充两仓的交付边界。工具仓按[工作入口](../AGENTS.md)取用 Git 规范。独立协议仓按自身入口和工具链锁执行。协议维护工具负责校验、冻结和发布操作，Git 提交与推送由维护者或已获相应授权的 Agent 执行。
 
-在既有授权内按阶段持续执行，不逐条命令请求确认。没有覆盖提交、推送或正式发布的授权时，只补问缺失的具体范围；检查或修复授权不能自动扩大成正式发布。阶段提交应只包含实际需要的文件，检查私有证据、凭证、生成物和无关改动，并运行适合本次变化的检查。
+- **工具仓**只纳入本次工具、来源锁、随包指令、声明及相应文档和测试。按[改动范围](development.md#checks)验证拟提交的内容。运行 `git ls-files --stage -- repositories/` 应无输出，不能带入子仓内容或 gitlink。
+- **协议仓**先确认 `git -C "$yunxia_protocol" rev-parse --show-toplevel` 与目标根目录一致，再用 `git -C "$yunxia_protocol"` 核对下表各阶段。独立保留两个仓库的未提交和已暂存工作。
+- **写入前**分开核对已暂存、未暂存和未跟踪内容，检查钩子可能带入的变化。提交后核对父提交、文件树和剩余差异。推送前核实实际目的地、完整目标引用和本次新增历史，分支、候选标签与正式标签分别核对。只推送已审定且获准的对象。
 
 | 节点 | 必须保存的事实 | 下一步 |
 | --- | --- | --- |
-| 审阅完成 | 正文、完整审阅材料、实际决定及声明的依赖 | 提交后冻结候选 |
+| 审阅完成 | 正文、完整审阅材料、实际决定及声明的依赖 | 提交后另核冻结条件和授权 |
 | 候选冻结 | 候选登记和固定标签 | 核对候选与已有版本说明 |
-| 发布准备 | prepared 登记、候选、修订基线和协议元数据 | 提交推送并核对依赖标签后公开发布 |
+| 发布准备 | prepared 登记、候选、修订基线和协议元数据 | 核对已推送的登记和依赖标签，满足发布条件后按授权公开 |
 | 发布完成 | 已核验的完成回执及该协议的 `latest/` 副本 | 按授权一并提交、推送，再运行发布核验 |
-| Skill 接入 | 明确选择的协议目录提交、适配登记及测试 | 在工具仓库提交后构建和验收 |
+| Skill 接入 | 明确选择的协议目录提交、适配登记及测试 | 提交前验证拟交付内容和独立包，提交后核对实际树，差异影响结果时重建复验 |
 
-提交成功不等于推送成功，推送成功不等于协议已发布。失败时报告本地提交、实际远端状态及下一步，按原输入核验重试；不得强推改写历史或删除已公开结果伪装回滚。不创建操作前全仓备份、Git bundle 或长期安装副本。
+提交后记录完整提交 ID。推送后从实际目的地回读目标引用，附注标签另查标签对象和它指向的源码提交。若目标已前移，核对包含关系。超时先查远端，不能盲目重推、强推或替换标签。Git 引用送达、GitHub 附件可取和完成回执同步分别核验。
 
 <a id="resume"></a>
 
 ## 继续维护
 
-新会话或接手其他 Agent 的任务时，不仅依赖聊天中的进度描述。先读取目标仓库入口，核对工具链锁及实际执行工具，再读取现有设计和审阅未决项，运行带目标仓库参数的 `inspect`，核对 Git 工作树、分支、registry、标签以及任务确实需要的远端状态。区分正在编辑的草案、已固定候选、prepared 意图、已公开附件、已写回执和已同步回执；不要用旧 Skill 的目录快照代替协议仓库当前状态。
+接手时先核实任务目标、授权、仓库根、分支或分离状态、基线和已有差异。**工具开发**按[检查入口](development.md#checks)继续。**协议维护**另核目标仓入口和工具锁，读取设计与审阅未决项，运行带目标根路径的 `agreement inspect`，核对 registry、标签和必要的远端事实。先处理[中断与恢复](#recovery)，不能以本机 Skill 快照推断发布现状。
 
-从已确认事实重建目标、当前阶段、修改依据、剩余缺口和有效授权。记录中的来源和范围不清时只补问影响下一步的部分，不将旧任务的授权扩大到新版本或新渠道。复用 `design.md`、`review.md`、协议元数据与 registry 中的事实，不另建重复的进度数据库，不为续接编造确认日期或审阅身份。
+分工时约定写入范围和最终整合人。例如，一人维护适配登记，另一人核对固定样例，整合人等输入定稿后再构建独立包、同步声明并联验。同一输出、缓存或暂存区避免多人同时写入。独立复审由未参与相应实现的人完成，修订后复核受影响部分。
 
-优先处理未完成事务或发布恢复，再推进新修改。交接时说明实际修改文件、提交和推送状态、检查结果、未决项及下一步；私人材料只保留必要定位，不自动写入公开审阅或发布记录。
+交接可直接复用任务回复。注明最新目标和不变项、各仓基线与差异归属、检查所用版本及结果、未决事项、下一步授权和停止条件。输入变化后复验受影响的结论。协议决定继续写入专用审阅材料及登记，私有证据只留受控定位，不另建进度库。
 
 <a id="recovery"></a>
 
@@ -377,7 +404,7 @@ python3 -B tooling/yunxia.py agreement --repository "$yunxia_protocol" withdraw 
 
 ## 适配与历史保留
 
-发布与Skill适配独立。人工采用指南按具体协议编写；adapter登记和真实输入/输出测试决定能否自动生成。登记绑定协议ID、版本及正文摘要，不能按系列名称或版本前缀推断兼容。新增版本支持后重新构建和安装Skill。
+发布和 Skill 适配分别验收。人工采用指南按具体协议编写。适配登记绑定协议 ID、版本及正文摘要，按[适配与构建](development.md#适配与构建)验证实际输入和输出。新增支持后重建并核验独立包。仅在获准更新安装时执行[安装与恢复](development.md#安装与恢复)，再从目标端读回验证。
 
 三份历史版本保留imported-draft身份、原有名称、说明、正文摘要和空发布事实。迁移绑定现有Git历史中实际存在的releases路径，原source.path仅作为历史来源注记保留；迁移不补造审阅或正式发布。
 

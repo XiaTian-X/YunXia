@@ -2,6 +2,17 @@
 
 本页供维护者和 Agent 选择流程。先读取 [AGENTS.md](../AGENTS.md)，环境准备见 [开发、构建与安装](development.md)，仓库分工见 [架构与固定来源](architecture.md)。协议仓库默认位于 `repositories/YunXia-Agreements/`，与本仓库分别提交和推送。
 
+| 先确定任务 | 入口 | 完成时核对 |
+| --- | --- | --- |
+| 修改工具、修复缺陷或维护文档 | [改动与验收](development.md#changes) · [按改动选检查](development.md#checks) | 对应输入的结果、旧行为和适用的回归检查 |
+| 更新目录、适配或分发 Skill | [来源更新](development.md#来源更新) · [适配与构建](development.md#适配与构建) · [安装与恢复](development.md#安装与恢复) | 锁定提交、独立包内容和实际安装目标分开核对 |
+| 为具体项目采用协议 | [yunxia Skill](../skills/yunxia/SKILL.md) · [项目工作流](../skills/yunxia/references/workflow.md) · [事务恢复](../skills/yunxia/references/recovery.md) | 目标项目的授权范围、生成声明和交付物 |
+| 分工、接手、交接或独立复审 | [继续维护](maintenance.md#resume) | 仓库与基线、写入边界、可复验证据、剩余事项 |
+| 准备提交或推送 | [Git 阶段约定](maintenance.md#git) | 已授权的仓库、文件树、提交及目标引用 |
+| 清理或归档 | [清理与归档](development.md#cleanup) | 保留来源证据、恢复现场和独立工作区 |
+
+## 维护协议
+
 维护协议时先读取目标仓库的 `AGENTS.md`、`docs/principles.md` 及 `agreements/<协议ID>/` 中的相关资料。通用操作步骤只在本维护指南保存；协议仓库通过固定工具版本选择对应指南。
 
 | 要完成的任务 | 详细流程 | 预期交付 |
@@ -18,12 +29,7 @@
 | 发布到 GitHub | [GitHub 发布与恢复](maintenance.md#github-publication) | 公开附件核验及已推送的完成回执 |
 | 更新协议版本 | [版本修订](maintenance.md#revision) | 新目标版本与固定基线，随后进入审阅 |
 | 推荐、暂停、停止维护或撤回 | [维护状态](maintenance.md#maintenance-state) | 实际决定和状态记录，保留固定版本 |
-| 提交并推送维护结果 | [Git 阶段约定](maintenance.md#git) | 对应阶段的可核验提交和远端状态 |
-| 接续其他会话或中断的任务 | [继续维护](maintenance.md#resume) | 重建当前事实、授权范围和下一步 |
 | 处理锁、发布中断或安装失败 | [异常与恢复](maintenance.md#recovery) | 根据真实阶段恢复一致状态并核验 |
-| 更新协议来源或开发、构建、安装 Skill | [开发、构建与安装](development.md) | 固定输入、测试及独立包结果 |
-| 为具体项目采用协议 | [yunxia Skill](../skills/yunxia/SKILL.md) · [项目工作流](../skills/yunxia/references/workflow.md) | 确切版本绑定、范围声明及交付检查 |
-| 恢复项目的未完成写入 | [项目事务恢复](../skills/yunxia/references/recovery.md) | 指定采用单元恢复并重新核验 |
 
 阶段输入和完成条件见各流程。候选冻结、发布意图、交付、公开发布及回执同步是不同结果；最终报告必须对应实际状态。工作记录复用协议的设计和审阅文件及 registry，不再维护第二份进度数据库。
 
