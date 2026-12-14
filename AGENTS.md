@@ -10,7 +10,9 @@
 
 ## 按需采用 规夏 GuīXià（1.x）
 
-仅适用于 [允夏 YǔnXià](https://github.com/XiaTian-X/YunXia) 主仓。只取命中项。无关业务代码、仅查命令、按固定输入离线重建或生成均不取清单和正文。配套仓、模板仓、实际项目和 Skill 使用方各自决定，不自动继承。
+仅适用于 [允夏 YǔnXià](https://github.com/XiaTian-X/YunXia) 主仓。配套仓、模板仓、实际项目和 Skill 使用方各自决定，不自动继承。
+
+先按目标仓入口核对操作对象和预期影响，含工具间接写入，逐项匹配已采用的条目。仅查命令、预览许可、记录反馈、处理无关业务代码或按已确认输入离线重建、生成，未命中时不取清单和正文。目标或影响改变时，先重判再行动，只补读新增命中项。
 
 - 编写、修改、审查根 `README.md` 或改动影响该页的生成源 → `docs/project-readme.md`。完整审查按内容叠加名称、署名等主题，不因提及版本号或 Skill 扩围。
 - 展示名、图标替代文本、About 或跨仓称谓 → `docs/project-naming.md`，同提交取 `registry/projects.toml`（清单外），按 `projects.yunxia` 和仓库地址核对身份与相关条目。
@@ -24,13 +26,15 @@
 
 首次命中时按以下步骤读取。仅清单地址含 `main/latest/`，先从本文件逐字取用完整 URL，不自行拼清单路径。
 
-1. 整个任务只读一次 `https://raw.githubusercontent.com/XiaTian-X/GuiXia/main/latest/manifest.json`。
+1. 整个任务只读一次 `https://raw.githubusercontent.com/XiaTian-X/GuiXia/main/latest/manifest.json`。跨仓仅在同源且版本约定兼容时复用清单和已校验原文，按职责实读适用条文。固定提交按各仓约定核验。
 2. 清单为非空 JSON 对象，仅含四字段，各层键不重复。`version` 只接受主版本 1、无前导零的三段十进制正式号，`released_at` 为不晚于北京时间今天的有效日期 `YYYY-MM-DD`，`source_commit` 为 40 位小写十六进制，`files` 按原路径列 64 位小写十六进制 SHA-256。
 3. 由 `https://raw.githubusercontent.com/XiaTian-X/GuiXia/{source_commit}/{原路径}` 读取命中项，规范与模板逐份校验原始字节后再用。扩围或交接时复用同一清单和提交，每个路径（含登记）只取一次。记录版本、完整提交及校验结果。
 
 清单或材料不可用、字段无效、缺项、越界或摘要不符时，相关符合性记「待确认」，越界提示评估迁移。不得改读开发稿、自选旧版或混用来源。仅在维护者已确认固定回退提交时才可整次重核并说明原因，当前未设回退。
 
-本仓完整许可声明的位置按 README 规范判定。[许可摘要的默认布局](docs/maintenance.md#readme-license)仅用于目标项目未规定的部分。保留固定原文和专用流程，规则冲突时列明依据并暂停相关改动。
+办理许可时，审查或改写目标仓首页、个人署名须先核对该仓相应条目，审查预览中的内容也一样。整页生成时只向原生成器提供输入。[许可摘要的默认布局](docs/maintenance.md#readme-license)仅用于目标项目未规定的部分。本仓完整许可声明的位置按 README 规范判定。保留固定原文和专用流程。
+
+按依赖逐仓核对权限与结果。更新工具仓来源锁和发布协议须分别授权。规则冲突或权限不明时说明依据，暂停受影响的操作，含无法分开的联动写入。
 
 ## 执行约定
 

@@ -33,7 +33,7 @@
 | .github/workflows/check.yml | 96e064016488762f3cd6f25879eccc7eb11b6e5ea7ef2580bcfa6f50d4aa54ff | 所选协议范围<br>公开说明：仅限原创配置、构建步骤与命令编排。引用的 Actions、Python、Git、GitHub CLI、jsonschema 等工具和依赖的实现依各自条件提供。 |
 | .github/workflows/dependency-ecosystems.yml | f97d9606c17a5019c1a5868c31da99505eba71a679c354e5abf787924fd24850 | 所选协议范围<br>公开说明：限本仓原创工作流配置和命令编排。GitHub 与 Gradle Actions，以及 npm、pnpm、Yarn、pip、uv、Poetry、SwiftPM 和其他调用工具的实现各依原有条件。 |
 | .gitignore | 361b0f010612bacd66d9645c73d1a635f33890b60a77de7c71ecb853f98f2a1d | 所选协议范围<br>公开说明：限本仓有权授权的原创代码及配置。所调用的系统工具、第三方组件和引用材料的权利各依其原有依据。 |
-| AGENTS.md | 544866315c14d29af51979bf60e201eeb70781a746da9466c3e8cdb682bb958b | 所选协议范围<br>公开说明：限 夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
+| AGENTS.md | dd498ab1ffbee5f983e4c473b3ec5015592072feefa8f5c666bb78b730acfc68 | 所选协议范围<br>公开说明：限 夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | CHANGELOG.md | 41f42465ef855397080f8dbc75df3bfc1b1c9c3159ffe7b1781325e03b32bdb5 | 所选协议范围<br>公开说明：限 夏 Xià 有权授权的原创指引、配置、说明与编排。外部引文、所引协议文本和历史原件各依原有依据。 |
 | Makefile | 773a54baefd9409b830ef83e017ba252fa84623d0c9fc5c083a49f40b72f629e | 所选协议范围<br>公开说明：仅限原创配置、构建步骤与命令编排。引用的 Actions、Python、Git、GitHub CLI、jsonschema 等工具和依赖的实现依各自条件提供。 |
 | README.md | f0ef78ccf1ad60c83f9dfbb1dff5d2b370dba51cba82d022c52e32a5d1b7988b | 所选协议范围<br>公开说明：仅限本仓原创介绍、编排和维护说明。外链品牌 Logo、字体、商标及引用的外部材料依原有条件使用。 |
